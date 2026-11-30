@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import type { Ctx } from '../App';
-import { dbcred, fmtTime, type DbApp, type DbConn } from '../sb';
+import { dbcred, fmtTime, type DbApp, type DbConn, type DbSecretSync } from '../sb';
 
 type List = { apps: DbApp[]; me: { email: string; admin: boolean; staff?: boolean } };
 
@@ -18,7 +18,7 @@ function Copy({ text, label = '복사' }: { text: string; label?: string }) {
 }
 
 /** 한 번만 보여 주는 접속 정보. 닫으면 화면 메모리에서도 지운다. */
-function Revealed({ conn, onClose }: { conn: DbConn; onClose: () => void }) {
+function Revealed({ conn, first, onClose }: { conn: DbConn; first: boolean; onClose: () => void }) {
   return (
     <div className="card warn" style={{ marginTop: 12 }}>
       <b>🔐 지금 한 번만 보입니다. 바로 안전한 곳에 저장하세요.</b>
@@ -31,7 +31,7 @@ function Revealed({ conn, onClose }: { conn: DbConn; onClose: () => void }) {
         <dt>DB · 스키마</dt><dd><code>{conn.database}</code> · <code>{conn.schema}</code></dd>
       </dl>
       <p className="muted small">쓰는 곳: <code>npm run db:migrate</code> · <code>psql "$DATABASE_URL"</code> · AI 코딩 도구의 DB 연결 설정</p>
-      <p className="muted small">🔁 자동 DB 반영(<code>supabase/migrations</code>)을 쓰는 앱은 GitHub 저장소 <b>Settings → Secrets and variables → Actions</b> 의 <code>DATABASE_URL</code> 도 같은 값이어야 합니다. 새로 발급했다면 그 비밀값도 바꿔 주세요.</p>
+      <p className="muted small">🔁 GitHub 저장소의 자동 DB 반영(<code>supabase/migrations</code>)은 저장소 Actions 비밀값 <code>DATABASE_URL</code> 로 동작합니다. <b>{first ? '이 비밀번호는' : '새 비밀번호는'} 저장소 자동 반영에도 바로 적용됩니다. 로컬 <code>.env.local</code>만 직접 고치세요.</b></p>
       <div className="row end"><button type="button" onClick={onClose}>저장했어요, 닫기</button></div>
     </div>
   );
@@ -39,11 +39,12 @@ function Revealed({ conn, onClose }: { conn: DbConn; onClose: () => void }) {
 
 export function DbCredCard({ app, session, admin, reload }: { app: DbApp; session: Session; admin: boolean; reload: () => void }) {
   const [conn, setConn] = useState<DbConn | null>(null); const [busy, setBusy] = useState(''); const [err, setErr] = useState(''); const [msg, setMsg] = useState('');
+  const [secret, setSecret] = useState<DbSecretSync | null>(null); const [kind, setKind] = useState<'reveal' | 'rotate' | null>(null);
   const act = async (action: 'reveal' | 'rotate') => {
-    if (action === 'rotate' && !confirm(`${app.name}: 새 비밀번호를 발급할까요?\n\n이전 비밀번호를 쓰던 곳(.env.local, AI 도구 등)은 바로 끊깁니다. 서버 함수는 영향 없습니다.\n저장소 Actions 의 DATABASE_URL 비밀값(자동 DB 반영용)도 새 값으로 바꿔야 합니다.`)) return;
+    if (action === 'rotate' && !confirm(`${app.name}: 새 비밀번호를 발급할까요?\n\n이전 비밀번호를 쓰던 곳(.env.local, AI 도구 등)은 바로 끊깁니다. 서버 함수는 영향 없습니다.\n저장소 Actions 의 DATABASE_URL 비밀값(자동 DB 반영용)은 자동으로 새 값으로 바뀝니다.`)) return;
     if (action === 'reveal' && !confirm('처음 비밀번호는 딱 한 번만 보입니다. 지금 저장할 준비가 됐나요?')) return;
     setBusy(action); setErr(''); setMsg('');
-    try { const j = await dbcred<{ conn: DbConn }>(session, action, { app_id: app.app_id }); setConn(j.conn); reload(); }
+    try { const j = await dbcred<{ conn: DbConn; secret?: DbSecretSync }>(session, action, { app_id: app.app_id }); setConn(j.conn); setKind(action); setSecret(j.secret ?? null); reload(); }
     catch (e) { setErr((e as Error).message); } finally { setBusy(''); }
   };
   const invite = async (id: number, email: string | null) => {
@@ -65,12 +66,22 @@ export function DbCredCard({ app, session, admin, reload }: { app: DbApp; sessio
         <button className={app.pending_initial ? 'ghost' : ''} disabled={!!busy} onClick={() => act('rotate')}>{busy === 'rotate' ? '발급 중…' : '♻️ 새 비밀번호 발급'}</button>
       </div>
       {err && <p className="error" role="alert">{err}</p>}{msg && <p className="ok" role="status">{msg}</p>}
-      {conn && <Revealed conn={conn} onClose={() => setConn(null)} />}
+      {conn && <Revealed conn={conn} first={kind === 'reveal'} onClose={() => { setConn(null); setSecret(null); setKind(null); }} />}
+      {conn && secret && !secret.ok && (
+        <div className="card warn" role="alert" style={{ marginTop: 12 }}>
+          <b>⚠️ 저장소 Secret 갱신 실패</b>
+          <p style={{ margin: '4px 0' }}>비밀번호는 위 값으로 발급되었습니다. 다만 저장소의 Actions 비밀값 <code>DATABASE_URL</code> 은 예전 값 그대로라, push 때 자동 DB 반영이 연결 오류로 멈출 수 있습니다.</p>
+          <p className="muted small">저장소 <b>Settings → Secrets and variables → Actions</b> 에서 <code>DATABASE_URL</code> 을 지금 비밀번호로 직접 바꾸거나, 잠시 뒤 '새 비밀번호 발급'을 다시 눌러 주세요(예전 비밀번호는 이미 무효).</p>
+          {secret.error && <p className="muted small">사유: {secret.error}</p>}
+        </div>
+      )}
+      {conn && secret && secret.ok && <p className="ok small" role="status">✓ 저장소 Actions 비밀값 <code>DATABASE_URL</code> 도 새 값으로 바뀌었습니다. 로컬 <code>.env.local</code> 만 고치면 됩니다.</p>}
       <details style={{ marginTop: 12 }}>
         <summary>비밀번호를 직접 바꾸려면</summary>
         <p>내 계정으로 접속해서 psql 의 <code>\password</code> 를 쓰면 새 비밀번호가 암호화된 형태로만 서버에 갑니다.</p>
         <pre className="pre"><code>{`psql "$DATABASE_URL"\n=> \\password ${app.role}`}</code></pre>
         <p className="muted">SQL 로는 <code>alter role current_user password '새-비밀번호';</code> (평문이 서버로 가므로 <code>\password</code> 권장). 바꾸면 예전 비밀번호를 쓰던 곳이 모두 끊깁니다. 서버 함수 <code>{app.slug}-fn</code> 는 별도 계정이라 영향이 없습니다.</p>
+        <p className="muted">이렇게 직접 바꾸면 저장소 Actions 의 <code>DATABASE_URL</code> 은 그대로라 자동 DB 반영이 연결 오류로 멈춥니다. 저장소까지 함께 바꾸려면 허브의 <b>♻️ 새 비밀번호 발급</b>을 쓰세요.</p>
       </details>
       {app.recent.length > 0 && <p className="muted small" style={{ marginTop: 8 }}>최근 기록: {app.recent.map((r) => `${r.label} · ${r.issued_to} · ${fmtTime(r.created_at)}`).join(' / ')}</p>}
       {admin && app.owners.length > 0 && (

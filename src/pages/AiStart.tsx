@@ -174,7 +174,7 @@ grant insert on library.books to authenticated;`}</C>
         <ul>
           <li>이미 반영된 파일은 다시 실행하지 않습니다. 고칠 때는 <b>새 파일</b>을 추가하세요(이름 순서로 실행).</li>
           <li>SQL 오류·연결 오류로 실패하면 저장소 <b>Actions</b> 실행 화면의 <b>Summary</b> 에 이유가 나옵니다.</li>
-          <li>DB 비밀번호를 <b>새로 발급</b>하면 Actions 의 <code>DATABASE_URL</code> 도 새 값으로 바꿔야 합니다.</li>
+          <li>DB 비밀번호를 <b>새로 발급</b>해도 저장소 Actions 의 <code>DATABASE_URL</code> 은 자동으로 새 값이 됩니다. 로컬 <code>.env.local</code> 만 고치면 됩니다.</li>
         </ul>
       </Step>
 
@@ -195,7 +195,7 @@ git add -A && git commit -m "첫 화면" && git push`}</C>
           <details><summary>웹 AI 가 새 프로젝트를 만들려고 해요</summary><p>“새 프로젝트·새 저장소를 만들지 말고, 지금 저장소의 파일을 고쳐 줘” 라고 말하세요. 그래도 새로 만들면 그 결과는 버리고 저장소의 <code>index.html</code>·<code>src/</code> 를 고치게 하면 됩니다.</p></details>
           <details><summary>push 했는데 화면이 그대로예요</summary><p>저장소 <b>Actions</b> 에서 배포가 성공했는지 보고, 브라우저를 새로고침하세요. <code>vite.config.js</code> 의 <code>base: '/&lt;주소 이름&gt;/'</code> 를 바꾸면 흰 화면이 됩니다.</p></details>
           <details><summary>데이터가 안 보여요</summary><p>대부분 RLS 정책이 없어서입니다. 화면에 안 보이는 것이 안전한 기본값이에요. <code>select</code> 정책과 <code>grant</code> 를 확인하세요.</p></details>
-          <details><summary>DB 반영이 실패했어요</summary><p>Actions 실행의 Summary 를 보세요. ① SQL 오류면 새 마이그레이션 파일로 고칩니다. ② 연결 오류(비밀번호)면 Settings → Secrets 의 <code>DATABASE_URL</code> 을 지금 비밀번호로 바꿉니다.</p></details>
+          <details><summary>DB 반영이 실패했어요</summary><p>Actions 실행의 Summary 를 보세요. ① SQL 오류면 새 마이그레이션 파일로 고칩니다. ② 연결 오류(비밀번호)면 앱 정보의 <b>DB 접속 정보</b>에서 <b>새 비밀번호 발급</b>을 누르면 저장소 <code>DATABASE_URL</code> 까지 함께 바뀝니다. (그 화면에 '저장소 Secret 갱신 실패'가 떴다면 Settings → Secrets 에서 직접 바꿔 주세요.)</p></details>
           <details><summary>스타일이 하나도 안 먹어요</summary><p>CSP 가 인라인 style 을 막습니다. <code>style="…"</code> 대신 CSS 파일의 클래스를 쓰게 하세요. 외부 CDN 폰트·아이콘도 막힙니다.</p></details>
           <details><summary>로그아웃하면 다른 앱도 로그아웃돼요</summary><p><code>signOut()</code> 대신 <code>{"signOut({ scope: 'local' })"}</code> 를 쓰게 하세요. 이 앱에서만 로그아웃됩니다.</p></details>
           <details><summary>다른 앱 화면이 깨졌어요</summary><p>맨 앞 <code>/</code> 경로(<code>'/data.json'</code>)나 범위가 넓은 서비스 워커, <code>localStorage.clear()</code> 가 원인입니다. <code>bmr-check.mjs</code> 경고를 0건으로 만드세요.</p></details>

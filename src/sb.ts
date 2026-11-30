@@ -91,6 +91,8 @@ export const fmtTime = (s: string | null) => (s ? new Date(s).toLocaleString('ko
 
 // ---------- 앱 DB 접속 정보 (Edge Function hub-dbcred) ----------
 export type DbConn = { host: string; port: number; port_transaction: number; database: string; user: string; user_direct: string; schema: string; password?: string; direct_host: string; database_url: string };
+/** 저장소 Actions 비밀값(DATABASE_URL) 자동 갱신 결과 — 성공/실패와 사유만 온다 (비밀번호 없음) */
+export type DbSecretSync = { ok: boolean; error?: string };
 export type DbApp = { app_id: number; slug: string; name: string; schema: string; role: string; pending_initial: boolean; recent: { label: string; issued_to: string; created_at: string }[];
   owners: { id: number; name: string; email: string | null; has_account: boolean; staff?: boolean; verified?: boolean }[]; conn: DbConn };
 export async function dbcred<T = unknown>(session: Session, action: string, body: Record<string, unknown> = {}): Promise<T> {

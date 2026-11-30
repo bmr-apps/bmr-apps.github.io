@@ -2,6 +2,8 @@
 //  · 처음 비밀번호: provision 때 서버에서 만들어 Vault(암호화)에 넣어 두고, 담당자가 '한 번' 받으면 즉시 지운다.
 //  · 새 비밀번호: 서버에서 만들어 SCRAM 검증값으로만 DB 에 넣고, 화면에 한 번 보여 준 뒤 어디에도 남기지 않는다.
 //  · 모든 받기·새로 발급은 public.audit_log 에 남긴다(누가·어느 앱·무엇·언제, 비밀값 없음).
+//  · 발급한 접속 주소는 이 앱 GitHub 저장소의 Actions 비밀값 DATABASE_URL 로도 넣는다(hub-provision 이 GitHub 토큰을 쥐고 처리).
+//     실패해도 비밀번호 발급은 그대로 두고 화면에만 실패를 알린다 (비밀번호·주소는 어디에도 남기지 않음).
 //  · 서버 함수(<slug>-fn)는 따로 <schema>_fn 역할을 써서, 선생님이 비밀번호를 바꿔도 끊기지 않는다.
 // 호출: POST { action, app_id? , owner_id? }  Authorization: Bearer <허브 로그인 토큰>
 //   list            내가 담당(관리자는 전체)인 v2 앱 목록과 상태
@@ -106,6 +108,28 @@ async function stageInitial(app: App) {
   });
 }
 
+// ---------- 저장소 Actions 비밀값(DATABASE_URL) 자동 갱신 ----------
+// 발급한 접속 주소를 그 앱 저장소의 Actions 비밀값으로도 넣는다 — push 때 자동 DB 반영(deploy.yml)이 계속 동작하게.
+// GitHub 토큰은 hub-provision 만 쥐고 있으므로 서버 키로 그 함수의 내부 동작(dbsecret)을 부른다.
+type SecretSync = { ok: boolean; error?: string };
+async function syncRepoSecret(slug: string, databaseUrl: string): Promise<SecretSync> {
+  try {
+    const r = await fetch(`${SB_URL}/functions/v1/hub-provision`, {
+      method: 'POST', headers: { Authorization: `Bearer ${SERVICE}`, 'Content-Type': 'application/json', 'x-client-info': 'hub-dbcred' },
+      body: JSON.stringify({ action: 'dbsecret', slug, database_url: databaseUrl }), signal: AbortSignal.timeout(12_000),
+    });
+    const t = await r.text();
+    let j: { ok?: boolean; error?: string } | null = null; try { j = t ? JSON.parse(t) : null; } catch { /* 아래에서 상태로 알린다 */ }
+    if (r.ok && j?.ok) return { ok: true };
+    return { ok: false, error: String(j?.error || `HTTP ${r.status}`).slice(0, 200) };
+  } catch (e) {
+    const why = (e as Error)?.name === 'TimeoutError' ? '시간 초과' : '연결 실패';
+    return { ok: false, error: `${why} (${String((e as Error)?.message ?? e).slice(0, 100)})` };
+  }
+}
+/** 감사 기록에 남길 한 마디 — 비밀번호가 아니라 성공/실패와 사유만 */
+const secretNote = (s: SecretSync) => s.ok ? '저장소 Secret 갱신 성공' : `저장소 Secret 갱신 실패: ${String(s.error ?? '').slice(0, 120)}`;
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) });
   const o = req.headers.get('Origin');
@@ -169,8 +193,10 @@ Deno.serve(async (req) => {
           return d.length ? String(s.decrypted_secret) : null;
         });
         if (!pw) return json(req, 410, { error: '처음 비밀번호는 이미 받았습니다. 잊었으면 "새 비밀번호 발급"을 누르세요.' });
-        await log(u, a, 'reveal', `${a.role} · 허브에서 1회 표시 (서버 사본 삭제)`);
-        return json(req, 200, { conn: connInfo(a, pw), once: true });
+        const conn = connInfo(a, pw);
+        const secret = await syncRepoSecret(a.slug, conn.database_url);
+        await log(u, a, 'reveal', `${a.role} · 허브에서 1회 표시 (서버 사본 삭제) · ${secretNote(secret)}`);
+        return json(req, 200, { conn, once: true, secret });
       }
       const [c] = await db`select count(*) as n from public.audit_log where target = ${a.slug} and action = 'dbcred:rotate' and result = 'ok' and at > now() - interval '1 day'`;
       if (Number(c.n) >= LIMIT.rotatePerAppDay) return json(req, 429, { error: '오늘은 더 발급할 수 없습니다. 내일 다시 시도하세요.' });
@@ -180,8 +206,10 @@ Deno.serve(async (req) => {
         await t.unsafe(`alter role ${a.role} password '${v}'`);
         await t`delete from vault.secrets where name = ${vaultName(a.slug)}`; // 받지 않은 처음 비밀번호도 무효
       });
-      await log(u, a, 'rotate', `${a.role} · 이전 비밀번호 무효, 허브에서 1회 표시 (저장 안 함)`);
-      return json(req, 200, { conn: connInfo(a, pw), once: true });
+      const conn = connInfo(a, pw);
+      const secret = await syncRepoSecret(a.slug, conn.database_url);
+      await log(u, a, 'rotate', `${a.role} · 이전 비밀번호 무효, 허브에서 1회 표시 (저장 안 함) · ${secretNote(secret)}`);
+      return json(req, 200, { conn, once: true, secret });
     }
 
     if (action === 'invite') {

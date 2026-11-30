@@ -8,6 +8,7 @@
 //   update_owner  { owner_id, name, email?, github_username?, role? } 담당자 수정 (GitHub 아이디가 바뀌면 옛 권한 회수 → 새로 초대)
 //   remove_owner  { owner_id }                      담당자 빼기 + 저장소 권한 회수
 //   sync_owner    { owner_id }                      GitHub 권한 상태 다시 확인 / 초대 다시 시도
+//   dbsecret(내부) { slug, database_url }            서버 키(다른 허브 함수)로만 — 발급한 DB 주소를 그 앱 저장소 Actions 비밀값 DATABASE_URL 로
 // 안전장치: 허용 목록(guard.ts) 밖의 외부 호출 불가, 지우기 경로 없음(담당자 권한 회수 제외), 이미 있는 저장소·스키마·함수·버킷은
 //          이 신청이 만든 것이 아니면 손대지 않고 멈춤, 한 번에 하나만 실행, 시간당 횟수 제한, 모든 동작을 audit_log 에 기록.
 // 관리 토큰(BMR_MGMT_TOKEN)·GitHub 토큰(BMR_GH_TOKEN)은 암호문으로만 함수 비밀값에 있고, 푸는 열쇠는 이 함수 배포본에만 있다
@@ -16,6 +17,7 @@ import postgres from 'npm:postgres@3.4.5';
 import { DOMAIN, GH_RE, GitHub, HttpError, Mgmt, names, ORG, REF, reservedProblem, Store, type Names } from './guard.ts';
 import { FN_SOURCE, MAIL_SOURCE, REPO_FILES, SQL_APP, SQL_STARTER } from './templates.ts';
 import { sealBoxBase64 } from './sealed.ts';
+import { setDatabaseUrlSecret } from './dbsecret.ts';
 import { PROVISION_KEY } from './_key.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
@@ -37,6 +39,7 @@ function cors(req: Request): Record<string, string> {
 }
 const json = (req: Request, status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors(req), 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
+const safeEqual = (a: string, b: string) => { if (!a || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
 
 // ---------- 토큰 (암호문 → 메모리에서만 풂) ----------
 const b64d = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -86,6 +89,28 @@ async function rateLimit(req: Request, u: Me | null, action: string) {
   if (action.endsWith('_owner') && Number(c.owners) >= LIMIT.ownerPerUserHour) throw new HttpError(429, '담당자 변경을 너무 많이 했습니다. 잠시 뒤 다시 시도하세요.');
   await db`insert into bmr_admin.provision_attempts (user_id, ip, action) values (${u?.id ?? null}, ${ip}, ${action.slice(0, 40)})`;
   await db`delete from bmr_admin.provision_attempts where at < now() - interval '2 days'`;
+}
+
+/** 서버 키(service_role 또는 secret 키)인지 — 허브의 다른 함수가 부를 때만 통과한다 */
+async function isServiceCaller(tok: string): Promise<boolean> {
+  if (!tok) return false;
+  if (safeEqual(tok, SERVICE)) return true;
+  const t = await fetch(`${SB_URL}/auth/v1/admin/users?per_page=1`, { headers: { apikey: tok, Authorization: `Bearer ${tok}` } });
+  const ok = t.ok; await t.body?.cancel(); return ok;
+}
+/** 내부용(action='dbsecret'): 허브가 새 DB 비밀번호를 발급한 직후, 이 앱 저장소의 Actions 비밀값 DATABASE_URL 을 새 주소로 바꾼다.
+ *  · 서버 키로만 부를 수 있다 (허브 로그인 토큰으로는 안 됨). GitHub 토큰은 이 함수만 쥔다.
+ *  · 주소(비밀번호 포함)는 기록·응답·로그에 남기지 않는다 — 성공/실패와 사유만. */
+async function dbSecret(req: Request, b: Record<string, unknown>): Promise<Response> {
+  const tok = /^Bearer\s+(.+)$/i.exec(req.headers.get('Authorization') ?? '')?.[1] ?? '';
+  if (!(await isServiceCaller(tok))) return json(req, 403, { ok: false, error: '권한이 없습니다.' });
+  const url = String(b.database_url ?? '');
+  let n: Names; let gh: GitHub;
+  try { n = names(String(b.slug ?? '')); } catch { return json(req, 400, { ok: false, error: '주소(slug) 형식이 올바르지 않습니다.' }); }
+  try { gh = new GitHub(n.slug, (await tokens()).gh); } catch { return json(req, 200, { ok: false, error: '서버 설정을 읽지 못했습니다 (GitHub 토큰)' }); }
+  const r = await setDatabaseUrlSecret(gh, n, url);
+  await audit(null, 'dbcred:ghsecret', n.slug, r.ok ? 'ok' : 'error', r.ok ? 'DATABASE_URL 자동 갱신' : String(r.error ?? '').slice(0, 300));
+  return json(req, 200, r);
 }
 
 // ---------- 공통 ----------
@@ -564,6 +589,8 @@ Deno.serve(async (req) => {
     let b: Record<string, unknown> = {};
     try { b = text ? JSON.parse(text) : {}; } catch { throw new HttpError(400, 'JSON 형식이 아닙니다.'); }
     action = String(b.action ?? '').slice(0, 40);
+    // 내부 호출(허브의 다른 함수 → 이 함수): 서버 키로만. 허브 로그인 사용자용 동작이 아니다.
+    if (action === 'dbsecret') return await dbSecret(req, b);
     u = await me(req).catch(async (e) => { await rateLimit(req, null, action || '?'); throw e; });
     if (u.role !== 'admin') {
       await rateLimit(req, u, 'denied');
