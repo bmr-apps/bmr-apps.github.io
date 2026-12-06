@@ -374,7 +374,31 @@ const img = await i.json();   // { ok, imageBase64, mimeType: 'image/png', model
 - `body.mode: 'tts' | 'image'` 로 `POST /hub-ai` 에 보내도 같습니다(기존 글 호출은 그대로).
 - **요청 칸**: TTS `text`(또는 `prompt`, 8,000자까지) · `voice`(`Kore`·`Puck`·… 또는 OpenAI `alloy`·`nova`·…) · `format`(`wav`·`mp3`, OpenAI만) / 이미지 `prompt` · `aspect_ratio`(`1:1`·`16:9`·`9:16`·`3:4` 등 14가지, 비우면 모델이 정함).
 - **돌려주는 것**: TTS `audioBase64`+`mimeType` (Gemini가 준 PCM 24kHz 16bit 모노는 44바이트 wav 헤더를 붙여 `audio/wav` 로 — 브라우저 `new Audio('data:'+mimeType+';base64,'+audioBase64)` 로 바로 재생) · 이미지 `imageBase64`+`mimeType`(`image/png`). 둘 다 `usage` 토큰 수가 함께 옵니다.
-- 한도·허용 모델·앱 상태·기록은 글 호출과 똑같이 적용됩니다(같은 24시간 한도를 함께 씁니다). `GET /hub-ai/health` 의 `capabilities: { text, tts, image }` 로 지원 여부를 확인할 수 있습니다.
+- 한도·허용 모델·앱 상태·기록은 글 호출과 똑같이 적용됩니다(같은 24시간 한도를 함께 씁니다). `GET /hub-ai/health` 의 `capabilities: { text, tts, image, stt }` 로 지원 여부를 확인할 수 있습니다.
+
+#### 음성 전사(STT) — `POST /hub-ai/stt`
+
+녹음 파일을 글자로 받아 적습니다. 기본 엔진은 **Gemini 오디오 멀티모달**(`gemini:gemini-2.5-flash`)이고, OpenAI 키가 등록되어 있으면 `openai:whisper-1` 같은 모델도 고를 수 있습니다.
+
+```ts
+// supabase/functions/library-fn/index.ts (서버 함수 안에서)
+const r = await fetch(SB + '/functions/v1/hub-ai/stt', {
+  method: 'POST', headers,
+  body: JSON.stringify({
+    audioBase64,              // data:…;base64, 앞머리는 있어도 됨 · 약 15MB(base64)까지
+    mimeType: 'audio/webm',   // audio/webm · audio/ogg · audio/mp4(m4a) · audio/mpeg · audio/wav · audio/flac
+    language: 'ko',           // 선택
+    prompt: '수학 수업 녹음입니다. 학생 이름은 그대로 적어 주세요.',   // 선택(참고 지시, 1,000자까지)
+    // model: 'gemini:gemini-2.5-flash',
+  }),
+});
+const { ok, text, truncated, model, usage, error } = await r.json();
+```
+
+- 들린 말을 **그대로** 받아 적습니다(요약·의역 없음). 사람이 바뀌면 `화자 1:` 처럼 줄을 나누고, 안 들리는 곳은 `[알아들을 수 없음]` 으로 적습니다.
+- 한 번에 돌려주는 글은 8,192 토큰까지이고, 넘으면 응답의 `truncated: true` 로 알려 줍니다. 긴 녹음은 나누어 보내세요.
+- 오디오 입력 토큰(약 32토큰/초)도 24시간 토큰 한도에 함께 셉니다 — 30분 녹음이 약 6만 토큰입니다.
+- `body.mode: 'stt'` 로 `POST /hub-ai` 에 보내도 같습니다. 오류는 글 호출과 같은 한국어 코드(400·413·429·502·503)로 돌려줍니다.
 
 ### 3-15. 학교 그룹·명부 (hub-directory)
 

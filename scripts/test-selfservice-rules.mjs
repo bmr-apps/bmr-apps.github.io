@@ -138,7 +138,17 @@ ok(A.sampleRateOf('audio/L16;codec=pcm;rate=24000') === 24000 && A.sampleRateOf(
 ok(A.isContainerAudio('audio/wav') && A.isContainerAudio('audio/mpeg') && A.isContainerAudio('audio/ogg; codecs=opus') && !A.isContainerAudio('audio/L16;codec=pcm;rate=24000') && !A.isContainerAudio(''), '이미 그릇인 오디오(wav·mp3·ogg)와 PCM 구분');
 const hubAiMedia = readFileSync(new URL('../supabase/functions/hub-ai/index.ts', import.meta.url), 'utf8');
 ok(hubAiMedia.includes("'/tts'") && hubAiMedia.includes("'/image'") && hubAiMedia.includes("b.mode === 'tts'") && hubAiMedia.includes("b.mode === 'image'"), 'hub-ai: /tts · /image 경로와 body.mode 둘 다 받음');
-ok(hubAiMedia.includes('capabilities: { text: true, tts: true, image: true }'), 'hub-ai /health: capabilities');
+ok(hubAiMedia.includes('capabilities: { text: true, tts: true, image: true, stt: true }'), 'hub-ai /health: capabilities (글·음성·그림·전사)');
+ok(hubAiMedia.includes("'/stt'") && hubAiMedia.includes("b.mode === 'stt'") && hubAiMedia.includes('inlineData: { mimeType: s.mimeType, data: s.audioBase64 }'), 'hub-ai 전사: /stt 경로 + Gemini inlineData');
+ok(hubAiMedia.includes('https://api.openai.com/v1/audio/transcriptions') && hubAiMedia.includes('truncated'), 'hub-ai 전사: OpenAI /v1/audio/transcriptions 선택지 + 잘림 표시');
+ok(A.STT_PROVIDERS.join(',') === 'gemini,openai' && A.STT_DEFAULT_MODEL === 'gemini:gemini-2.5-flash', '전사는 Gemini 기본 · OpenAI 선택');
+const sttOk = A.normalizeStt({ audioBase64: 'data:audio/webm;base64,AAAA', mimeType: 'audio/webm;codecs=opus', language: 'ko' });
+ok(sttOk.ok && sttOk.stt.audioBase64 === 'AAAA' && sttOk.stt.mimeType === 'audio/webm' && sttOk.stt.language === 'ko', '전사 요청: data: 앞머리·codecs 떼고 받음');
+const sttErr = (b) => { const r = A.normalizeStt(b); return r.ok ? null : r.status; };
+ok(sttErr({}) === 400 && sttErr({ audioBase64: 'not base64!' }) === 400, '전사 요청: 음성 없음·base64 아님 → 400');
+ok(sttErr({ audioBase64: 'AAAA', mimeType: 'text/plain' }) === 400, '전사 요청: 오디오가 아닌 mimeType → 400');
+ok(sttErr({ audioBase64: 'ABCD', mimeType: 'audio/m4a' }) === null, '전사 요청: 아이폰 m4a 도 받음');
+ok(sttErr({ audioBase64: 'A'.repeat(A.MAX_STT_BASE64 + 4), mimeType: 'audio/webm' }) === 413, '전사 요청: 너무 큰 음성 → 413');
 ok(hubAiMedia.includes('responseModalities: [\'AUDIO\']') && hubAiMedia.includes('prebuiltVoiceConfig') && hubAiMedia.includes('pcmToWav'), 'hub-ai TTS: Gemini AUDIO 모달리티 + PCM→WAV');
 ok(hubAiMedia.includes('https://api.openai.com/v1/audio/speech'), 'hub-ai TTS: OpenAI /v1/audio/speech');
 ok(hubAiMedia.includes('responseModalities: [\'IMAGE\', \'TEXT\']') && hubAiMedia.includes('imageBase64') && hubAiMedia.includes('audioBase64'), 'hub-ai 이미지: IMAGE 모달리티 + imageBase64·audioBase64 응답');

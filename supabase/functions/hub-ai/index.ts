@@ -2,7 +2,8 @@
 // 호출: POST /hub-ai  { model?, prompt?, system?, messages?: [{ role, content }], temperature?, max_tokens?, response_mime_type?, slug? }  → 글
 //       POST /hub-ai/tts   { model?, text?|prompt?, voice?, format?: 'wav'|'mp3', slug? }                        → 음성(audioBase64)
 //       POST /hub-ai/image { model?, prompt?|text?, aspect_ratio?, slug? }                                       → 그림(imageBase64)
-//       (경로 대신 body.mode = 'tts' | 'image' 로 골라도 된다 — 기존 POST /hub-ai 호출은 그대로 글)
+//       POST /hub-ai/stt   { model?, audioBase64, mimeType, language?, prompt?, slug? }                          → 전사 글(text)
+//       (경로 대신 body.mode = 'tts' | 'image' | 'stt' 로 골라도 된다 — 기존 POST /hub-ai 호출은 그대로 글)
 //   Authorization: Bearer <앱 AI_TOKEN>   (bmrai_…)
 //     또는 허브 로그인 토큰(관리자, 또는 그 앱 담당 개발자 — 이때 slug 필요)
 //     또는 허브 내부 도우미(hub-assistant) — 헤더 x-hub-assistant-grant 에 일회용 표(60초·한 번)를 붙인다.
@@ -19,7 +20,8 @@ import {
   AI_DEFAULTS, MAX_CHARS, MAX_MESSAGES, MAX_TOKENS_CAP, PROVIDER_LABEL, PROVIDERS, type Provider, type Ask,
   parseModelSpec, effectiveModels, limitOf, modelAllowed, normalizeAsk,
   TTS_DEFAULT_MODEL, IMAGE_DEFAULT_MODEL, TTS_PROVIDERS, IMAGE_PROVIDERS, TTS_DEFAULT_VOICE, normalizeTts, normalizeImage,
-  pcmToWav, sampleRateOf, isContainerAudio, type Tts, type Img,
+  STT_DEFAULT_MODEL, STT_PROVIDERS, normalizeStt,
+  pcmToWav, sampleRateOf, isContainerAudio, type Tts, type Img, type Stt,
 } from './models.ts';
 
 if (!PROVISION_KEY) throw new Error('hub-ai: 열쇠가 없습니다 — node scripts/setup-provision.mjs --deploy --only hub-ai 또는 node scripts/setup-ai.mjs --deploy 로 배포하세요');
@@ -32,14 +34,17 @@ const ORIGINS = [HUB, 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://
 /** 업체 키 이름 — 값은 'enc:v1:' 암호문이고 관리자가 scripts/setup-ai.mjs 로 넣는다 */
 const KEY_ENV: Record<Provider, string> = { gemini: 'BMR_GEMINI_API_KEY', openai: 'BMR_OPENAI_API_KEY', anthropic: 'BMR_ANTHROPIC_API_KEY', xai: 'BMR_XAI_API_KEY' };
 const LIMIT = {
-  maxBody: 400_000,          // 요청 본문 상한 (글자)
+  maxBody: 400_000,          // 글 요청 본문 상한 (글자)
+  maxBodyStt: 16_000_000,    // 전사 요청 본문 상한 — base64 음성(최대 15MB)이 들어간다
+  maxBodyMedia: 16_000_000,  // 본문을 읽을 때의 절대 상한 (전사와 같은 값 — 종류를 가리기 전이라 넉넉히 읽는다)
   maxChars: MAX_CHARS,       // 프롬프트·시스템·대화 전체 글자 수 (models.ts)
   maxMessages: MAX_MESSAGES,
   maxTokens: MAX_TOKENS_CAP,
   maxLogRows: 10,
   timeouts: { gemini: 90_000, openai: 90_000, anthropic: 90_000, xai: 90_000 },
-  /** 음성·이미지 생성은 글보다 오래 걸린다 */
+  /** 음성·이미지 생성은 글보다 오래 걸린다 (전사는 더 오래 걸린다) */
   mediaTimeout: 120_000,
+  sttTimeout: 130_000,
 } as const;
 const db = postgres(Deno.env.get('SUPABASE_DB_URL')!, { prepare: false, max: 2, idle_timeout: 20, connect_timeout: 10, onnotice: () => {} });
 if (new URL(SB_URL).hostname.split('.')[0] !== REF) throw new Error('hub-ai: 다른 프로젝트에서는 실행하지 않습니다');
@@ -127,7 +132,7 @@ function scrub(s: unknown): string {
 }
 const missingTable = (e: unknown) => /does not exist|relation .*ai_(config|tokens|log)/i.test(String((e as Error)?.message ?? e));
 
-type Kind = 'text' | 'tts' | 'image';
+type Kind = 'text' | 'tts' | 'image' | 'stt';
 type AppRow = { id: number; slug: string; name: string; status: string };
 type AiRow = {
   enabled: boolean; allowed_models: string[] | null;
@@ -432,6 +437,85 @@ async function callGeminiImage(key: string, model: string, img: Img): Promise<Me
   return { bytes: b64d(inl.data), mime: inl.mimeType || 'image/png', ...(text ? { text } : {}), ...u };
 }
 
+/** 전사 지시문 — 들린 말을 그대로 받아 적는다 (요약·의역 금지) */
+const LANG_NAME: Record<string, string> = {
+  ko: '한국어', en: '영어', ja: '일본어', zh: '중국어', es: '스페인어', fr: '프랑스어',
+  de: '독일어', vi: '베트남어', ru: '러시아어', ar: '아랍어', id: '인도네시아어', th: '태국어',
+};
+function sttInstruction(s: Stt): string {
+  const code = s.language.split('-')[0].toLowerCase();
+  const lang = s.language
+    ? `이 녹음은 ${LANG_NAME[code] ?? s.language} 로 들립니다. 들린 언어 그대로 적되, 다른 언어가 섞여 있으면 그 말 그대로 적으세요.`
+    : '한국어로 들리는 말은 한국어 그대로 적고, 다른 언어는 들린 그대로 적으세요.';
+  return [
+    '이 오디오는 녹음 파일입니다. 들리는 말을 받아쓰기(전사)해 주세요.',
+    lang,
+    '- 요약·의역·추측·설명을 덧붙이지 말고 말한 그대로 적습니다.',
+    '- 말한 사람이 바뀌면 줄을 바꾸고 "화자 1:", "화자 2:" 처럼 적습니다.',
+    '- 들리지 않는 부분은 [알아들을 수 없음] 으로 적습니다.',
+    '- [웃음], [박수] 같은 소리는 꼭 필요할 때만 괄호로 적습니다.',
+    '- 숫자·날짜·고유명사는 들린 대로 적습니다.',
+    '- 머리말·맺음말 없이 전사한 글만 답합니다.',
+    s.prompt ? `\n이 녹음에 대한 참고: ${s.prompt}` : '',
+  ].filter(Boolean).join('\n');
+}
+const noThink = (model: string) => /^gemini-2\.5-flash/i.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {};
+/** 한 번에 돌려줄 전사 글의 최대 토큰 — 이 값을 넘으면 잘린다(truncated) */
+const STT_MAX_OUTPUT = 8_192;
+
+/** Gemini 전사 — 오디오를 inlineData 로 넣고 말을 그대로 받아 적게 한다 */
+async function callGeminiStt(key: string, model: string, s: Stt): Promise<Answer & { truncated: boolean }> {
+  const body = {
+    contents: [{ role: 'user', parts: [
+      { inlineData: { mimeType: s.mimeType, data: s.audioBase64 } },
+      // Gemini 는 오디오 뒤에 지시문을 두는 쪽을 권한다
+      { text: sttInstruction(s) },
+    ] }],
+    generationConfig: { temperature: 0, maxOutputTokens: STT_MAX_OUTPUT, ...noThink(model) },
+  };
+  const r = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    { 'x-goog-api-key': key }, body, LIMIT.sttTimeout);
+  if (!r.ok) throw upstreamError('gemini', r.status, errText(r.j), model);
+  const cands = (Array.isArray(r.j.candidates) ? r.j.candidates : []) as { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
+  const text = textOf(r.j);
+  const u = usageOf(r.j);
+  if (!text) {
+    const pf = (r.j.promptFeedback && typeof r.j.promptFeedback === 'object' ? r.j.promptFeedback : null) as { blockReason?: string } | null;
+    throw new HttpError(400, pf?.blockReason
+      ? `음성이 안전 정책에 걸려 전사하지 못했습니다 (${pf.blockReason}).`
+      : '전사 결과가 비어 있습니다. 소리가 너무 작거나 없을 수 있으니 확인해 주세요.');
+  }
+  const reason = String(cands[0]?.finishReason ?? '');
+  return { text, ...u, truncated: reason === 'MAX_TOKENS' };
+}
+
+/** OpenAI 전사 — /v1/audio/transcriptions (whisper-1 · gpt-4o-transcribe). 키가 등록되어 있을 때만 쓰인다 */
+async function callOpenAiStt(key: string, model: string, s: Stt): Promise<Answer & { truncated: boolean }> {
+  const bytes = b64d(s.audioBase64);
+  const ext = s.mimeType === 'audio/mpeg' ? 'mp3' : s.mimeType === 'audio/mp4' ? 'm4a'
+    : s.mimeType === 'audio/ogg' ? 'ogg' : s.mimeType === 'audio/wav' ? 'wav'
+      : s.mimeType === 'audio/flac' ? 'flac' : 'webm';
+  const form = new FormData();
+  form.append('file', new Blob([bytes], { type: s.mimeType }), `audio.${ext}`);
+  form.append('model', model);
+  if (s.language) form.append('language', s.language.split('-')[0]);
+  if (s.prompt) form.append('prompt', s.prompt.slice(0, 800));
+  form.append('response_format', 'json');
+  const r = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}` },
+    body: form,
+    signal: AbortSignal.timeout(LIMIT.sttTimeout),
+  });
+  const raw = await r.text();
+  let j: Record<string, unknown> = {};
+  try { j = raw ? JSON.parse(raw) as Record<string, unknown> : {}; } catch { /* 그대로 */ }
+  if (!r.ok) throw upstreamError('openai', r.status, errText(j) || raw.slice(0, 200), model);
+  const text = String(j.text ?? '').trim();
+  if (!text) throw new HttpError(400, '전사 결과가 비어 있습니다. 소리가 너무 작거나 없을 수 있으니 확인해 주세요.');
+  return { text, input: 0, output: 0, total: 0, truncated: false };
+}
+
 const route = (req: Request) => {
   const p = new URL(req.url).pathname;
   const i = p.indexOf('/hub-ai');
@@ -447,11 +531,11 @@ Deno.serve(async (req) => {
     return json(req, 200, {
       ok: true, providers: configuredProviders(), default_model: AI_DEFAULTS.defaultModel,
       // 어떤 종류의 호출을 받는지 — 앱이 화면에 ‘지원함’을 표시할 때 쓴다
-      capabilities: { text: true, tts: true, image: true },
-      media_models: { tts: TTS_DEFAULT_MODEL, image: IMAGE_DEFAULT_MODEL },
+      capabilities: { text: true, tts: true, image: true, stt: true },
+      media_models: { tts: TTS_DEFAULT_MODEL, image: IMAGE_DEFAULT_MODEL, stt: STT_DEFAULT_MODEL },
     });
   }
-  if (req.method !== 'POST' || !['/', '/chat', '/tts', '/image'].includes(path)) return json(req, 405, { error: 'POST 만 받습니다.' });
+  if (req.method !== 'POST' || !['/', '/chat', '/tts', '/image', '/stt'].includes(path)) return json(req, 405, { error: 'POST 만 받습니다.' });
 
   let actor: Actor | null = null;
   let app: AppRow | null = null;
@@ -462,15 +546,17 @@ Deno.serve(async (req) => {
     // 도우미(hub-assistant)는 Bearer 없이 일회용 표만 보낸다. 표 형식이 맞을 때만 토큰 없이 통과시킨다.
     if (!rawTok && !NONCE_RE.test(assistGrant)) throw new HttpError(401, 'AI 토큰 또는 로그인이 필요합니다.');
 
+    // 전사는 음성(base64)이 들어와 본문이 크다 — 종류를 가리기 전이라 넉넉히 읽고, 아래에서 종류별 상한을 다시 본다
+    if (Number(req.headers.get('content-length') ?? 0) > LIMIT.maxBodyMedia) throw new HttpError(413, '요청이 너무 큽니다.');
     const t = await req.text();
-    if (t.length > LIMIT.maxBody) throw new HttpError(413, '요청이 너무 큽니다.');
     let b: Record<string, unknown>;
     try { b = t ? JSON.parse(t) as Record<string, unknown> : {}; } catch { throw new HttpError(400, 'JSON 형식이 아닙니다.'); }
-    // 0) 어떤 종류의 호출인가 — 경로(/tts · /image)로 먼저, 없으면 body.mode 로. 나머지는 그대로 글(기존 호출 100% 호환)
-    const kind: Kind = path === '/tts' ? 'tts' : path === '/image' ? 'image'
-      : b.mode === 'tts' ? 'tts' : b.mode === 'image' ? 'image' : 'text';
+    // 0) 어떤 종류의 호출인가 — 경로(/tts · /image · /stt)로 먼저, 없으면 body.mode 로. 나머지는 그대로 글(기존 호출 100% 호환)
+    const kind: Kind = path === '/tts' ? 'tts' : path === '/image' ? 'image' : path === '/stt' ? 'stt'
+      : b.mode === 'tts' ? 'tts' : b.mode === 'image' ? 'image' : b.mode === 'stt' ? 'stt' : 'text';
+    if (t.length > (kind === 'stt' ? LIMIT.maxBodyStt : LIMIT.maxBody)) throw new HttpError(413, '요청이 너무 큽니다.');
     if (kind === 'text' && b.mode !== undefined && b.mode !== null && b.mode !== '' && b.mode !== 'text') {
-      throw new HttpError(400, "mode 는 'tts' 또는 'image' 입니다. (글은 mode 없이 부르면 됩니다)");
+      throw new HttpError(400, "mode 는 'tts' · 'image' · 'stt' 중 하나입니다. (글은 mode 없이 부르면 됩니다)");
     }
 
     // 1) 누가 부르나 — 허브 내부 도우미 · 앱 토큰 · 허브 로그인(관리자·담당 개발자)
@@ -520,14 +606,15 @@ Deno.serve(async (req) => {
     const c = await config();
     const allowed = effectiveModels(ai.allowed_models, c.allowed_models);
     if (!allowed.length) throw new HttpError(503, '허용된 AI 모델이 없습니다. 관리자에게 알려 주세요.');
-    const fallbackModel = kind === 'tts' ? TTS_DEFAULT_MODEL : kind === 'image' ? IMAGE_DEFAULT_MODEL : c.default_model;
+    const fallbackModel = kind === 'tts' ? TTS_DEFAULT_MODEL : kind === 'image' ? IMAGE_DEFAULT_MODEL
+      : kind === 'stt' ? STT_DEFAULT_MODEL : c.default_model;
     const want = b.model === undefined || b.model === null || b.model === '' ? fallbackModel : b.model;
     picked = parseModelSpec(want);
     if (!picked) throw new HttpError(400, `model 은 '업체:모델' 또는 모델 이름입니다 (예: gemini:gemini-2.5-flash). 받은 값: ${String(want).slice(0, 60)}`);
     if (!modelAllowed(picked, allowed)) {
       await aiLog(app, picked.provider, picked.model, { input: 0, output: 0, total: 0 }, 'denied', `허용되지 않은 모델 ${picked.spec}`, actor?.email ?? '');
       await audit(actor, 'ai:deny', app?.slug ?? 'hub-assistant', 'denied', `허용되지 않은 모델 ${picked.spec}`);
-      const hint = kind === 'text' ? '' : ' (음성·이미지 모델도 관리자 AI 설정의 허용 모델 목록에 있어야 합니다)'; 
+      const hint = kind === 'text' ? '' : ' (음성·이미지·전사 모델도 관리자 AI 설정의 허용 모델 목록에 있어야 합니다)'; 
       throw new HttpError(403, `이 앱은 '${picked.spec}' 모델을 쓸 수 없습니다. 쓸 수 있는 모델: ${allowed.slice(0, 6).join(', ')}${allowed.length > 6 ? ' …' : ''}${hint}`);
     }
     if (kind === 'tts' && !TTS_PROVIDERS.includes(picked.provider)) {
@@ -536,6 +623,9 @@ Deno.serve(async (req) => {
     if (kind === 'image' && !IMAGE_PROVIDERS.includes(picked.provider)) {
       throw new HttpError(400, `이미지는 ${IMAGE_PROVIDERS.map((p) => PROVIDER_LABEL[p]).join('·')} 모델로만 됩니다 (기본 ${IMAGE_DEFAULT_MODEL}).`);
     }
+    if (kind === 'stt' && !STT_PROVIDERS.includes(picked.provider)) {
+      throw new HttpError(400, `전사(STT)는 ${STT_PROVIDERS.map((p) => PROVIDER_LABEL[p]).join('·')} 모델로만 됩니다 (기본 ${STT_DEFAULT_MODEL}).`);
+    }
     if (!configuredProviders()[picked.provider]) {
       throw new HttpError(503, `${PROVIDER_LABEL[picked.provider]} 키가 아직 등록되지 않았습니다. 관리자에게 알려 주세요.`);
     }
@@ -543,8 +633,10 @@ Deno.serve(async (req) => {
     // 3) 얼마나 썼나 — 앱별·학교 전체 한도 (글·음성·이미지 모두 같은 한도를 센다)
     let tts: Tts | null = null;
     let img: Img | null = null;
+    let stt: Stt | null = null;
     if (kind === 'tts') { const r = normalizeTts(b); if (!r.ok) throw new HttpError(r.status, r.message); tts = r.tts; }
     else if (kind === 'image') { const r = normalizeImage(b); if (!r.ok) throw new HttpError(r.status, r.message); img = r.img; }
+    else if (kind === 'stt') { const r = normalizeStt(b); if (!r.ok) throw new HttpError(r.status, r.message); stt = r.stt; }
     const ask = kind === 'text' ? readAsk(b) : null;
     const eff = {
       hourly: limitOf(ai.hourly_limit, c.default_app_hourly),
@@ -561,6 +653,31 @@ Deno.serve(async (req) => {
 
     // 4) 부르기
     const key = await providerKey(picked.provider);
+    if (kind === 'stt') {
+      let out: Answer & { truncated: boolean };
+      try {
+        out = picked.provider === 'openai'
+          ? await callOpenAiStt(key, picked.model, stt as Stt)
+          : await callGeminiStt(key, picked.model, stt as Stt);
+      } catch (e) {
+        if (e instanceof HttpError) {
+          await aiLog(app, picked.provider, picked.model, { input: 0, output: 0, total: 0 }, 'error', `${e.status} ${e.message}`, actor?.email ?? '');
+          await audit(actor, 'ai:stt', app?.slug ?? 'hub-assistant', 'error', `${picked.spec} · ${e.status} ${e.message}`.slice(0, 400));
+        }
+        throw e;
+      }
+      await aiLog(app, picked.provider, picked.model, { input: out.input, output: out.output, total: out.total }, 'ok', '', actor?.email ?? '');
+      await audit(actor, 'ai:stt', app?.slug ?? 'hub-assistant', 'ok', `${picked.spec} · ${out.text.length}자`);
+      return json(req, 200, {
+        ok: true,
+        app: app?.slug ?? 'hub-assistant',
+        provider: picked.provider,
+        model: picked.model,
+        text: out.text,
+        truncated: out.truncated,
+        usage: { input_tokens: out.input, output_tokens: out.output, total_tokens: out.total },
+      });
+    }
     if (kind !== 'text') {
       let out: Media;
       try {

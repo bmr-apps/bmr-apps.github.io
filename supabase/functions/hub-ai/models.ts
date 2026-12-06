@@ -98,6 +98,60 @@ export function normalizeImage(b: Record<string, unknown>): ImgResult {
   return { ok: true, img: { prompt, aspect } };
 }
 
+// ---------- 음성 전사(STT) ----------
+/** 요청에 모델을 안 적었을 때 쓰는 전사 모델 (Gemini 오디오 멀티모달 — 말을 그대로 받아 적는다) */
+export const STT_DEFAULT_MODEL = 'gemini:gemini-2.5-flash';
+/** 음성을 글로 바꿀 수 있는 업체 — Gemini 는 generateContent(inlineData), OpenAI 는 /v1/audio/transcriptions */
+export const STT_PROVIDERS: readonly Provider[] = ['gemini', 'openai'] as const;
+/** 받아 주는 오디오 형식 → 업체에 넘길 mimeType (브라우저 녹음 webm·ogg, 아이폰 m4a, mp3, wav) */
+export const STT_MIME_TYPES: Record<string, string> = {
+  'audio/webm': 'audio/webm', 'video/webm': 'audio/webm',
+  'audio/ogg': 'audio/ogg', 'audio/opus': 'audio/ogg',
+  'audio/mp4': 'audio/mp4', 'audio/m4a': 'audio/mp4', 'audio/x-m4a': 'audio/mp4',
+  'audio/aac': 'audio/mp4', 'video/mp4': 'audio/mp4',
+  'audio/mpeg': 'audio/mpeg', 'audio/mp3': 'audio/mpeg',
+  'audio/wav': 'audio/wav', 'audio/x-wav': 'audio/wav', 'audio/wave': 'audio/wav',
+  'audio/flac': 'audio/flac', 'audio/x-flac': 'audio/flac',
+};
+/** 한 번에 받는 오디오(base64) 상한 — Gemini inlineData 요청 20MB 안쪽으로 둔다 (base64 는 원본의 약 1.33배) */
+export const MAX_STT_BASE64 = 15_000_000;
+/** 전사에 덧붙이는 참고 지시(prompt) 길이 상한 */
+export const MAX_STT_HINT_CHARS = 1_000;
+/** 언어 코드 (ko · en · en-US …) */
+export const LANG_RE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/;
+
+export type Stt = { audioBase64: string; mimeType: string; language: string; prompt: string };
+export type SttResult = { ok: true; stt: Stt } | { ok: false; status: number; message: string };
+/**
+ * 전사 요청 본문 → 음성(base64)·형식·언어·참고 지시. 형식이 틀리면 400, 음성이 너무 크면 413.
+ *  · audioBase64 (data:…;base64, 앞머리는 있어도 됨) · mimeType · language? · prompt?
+ */
+export function normalizeStt(b: Record<string, unknown>): SttResult {
+  const bad = (status: number, message: string): SttResult => ({ ok: false, status, message });
+  const raw = typeof b.audioBase64 === 'string' ? b.audioBase64
+    : typeof b.audio_base64 === 'string' ? b.audio_base64
+      : typeof b.audio === 'string' ? b.audio : '';
+  const audioBase64 = raw.replace(/^data:[^,]*;base64,/i, '').replace(/\s+/g, '');
+  if (!audioBase64) return bad(400, '음성을 audioBase64 에 base64 로 담아 주세요.');
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(audioBase64)) return bad(400, 'audioBase64 가 base64 형식이 아닙니다.');
+  if (audioBase64.length > MAX_STT_BASE64) {
+    return bad(413, `한 번에 전사할 수 있는 음성은 약 ${Math.floor((MAX_STT_BASE64 * 3) / 4 / 1_000_000)}MB 까지입니다. 녹음을 나누어 보내 주세요.`);
+  }
+  const mime0 = typeof b.mimeType === 'string' ? b.mimeType
+    : typeof b.mime_type === 'string' ? b.mime_type
+      : typeof b.mime === 'string' ? b.mime : '';
+  const mimeKey = String(mime0).toLowerCase().split(';')[0].trim();
+  const mimeType = STT_MIME_TYPES[mimeKey];
+  if (!mimeType) {
+    return bad(400, `mimeType 은 ${['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg', 'audio/wav', 'audio/flac'].join(' · ')} 중 하나입니다. 받은 값: ${String(mime0).slice(0, 60) || '(없음)'}`);
+  }
+  const lang = typeof b.language === 'string' ? b.language.trim() : '';
+  if (lang && !LANG_RE.test(lang)) return bad(400, "language 는 'ko'·'en-US' 같은 언어 코드입니다. (비우면 들린 언어 그대로)");
+  const hint = typeof b.prompt === 'string' ? b.prompt.trim() : '';
+  if (hint.length > MAX_STT_HINT_CHARS) return bad(413, `prompt(참고 지시)는 ${MAX_STT_HINT_CHARS}자까지입니다.`);
+  return { ok: true, stt: { audioBase64, mimeType, language: lang, prompt: hint } };
+}
+
 /**
  * Gemini 가 돌려주는 PCM(보통 audio/L16;codec=pcm;rate=24000)을 브라우저가 바로 재생하는 wav 로 감싼다.
  * 44바이트 RIFF 헤더를 앞에 붙이고 나머지는 원본 바이트 그대로다.
