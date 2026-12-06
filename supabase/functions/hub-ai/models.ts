@@ -100,7 +100,7 @@ export function normalizeImage(b: Record<string, unknown>): ImgResult {
 
 // ---------- 음성 전사(STT) ----------
 /** 요청에 모델을 안 적었을 때 쓰는 전사 모델 (Gemini 오디오 멀티모달 — 말을 그대로 받아 적는다) */
-export const STT_DEFAULT_MODEL = 'gemini:gemini-2.5-flash';
+export const STT_DEFAULT_MODEL = 'gemini:gemini-3.5-flash';
 /** 음성을 글로 바꿀 수 있는 업체 — Gemini 는 generateContent(inlineData), OpenAI 는 /v1/audio/transcriptions */
 export const STT_PROVIDERS: readonly Provider[] = ['gemini', 'openai'] as const;
 /** 받아 주는 오디오 형식 → 업체에 넘길 mimeType (브라우저 녹음 webm·ogg, 아이폰 m4a, mp3, wav) */
