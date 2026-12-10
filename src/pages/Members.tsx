@@ -35,7 +35,7 @@ const isoTime = (s: string | null) => (s ? new Date(s).toLocaleString('sv-SE', {
 /** 옛 서버(hub-users)가 아직 새 액션을 모를 때 — 배포 명령을 알려 준다 */
 const withServerHint = (msg: string) =>
   /알 수 없는 요청|HTTP 404|HTTP 405/.test(msg)
-    ? `${msg} 허브 서버(hub-users)가 아직 새 버전이 아닙니다. 은길님 PC에서 node scripts/deploy-hub.mjs --only hub-users 를 한 번 실행해 주세요.`
+    ? `${msg} 허브 서버(hub-users)가 아직 새 버전이 아닙니다. 관리자 PC에서 node scripts/deploy-hub.mjs --only hub-users 를 한 번 실행해 주세요.`
     : msg;
 
 const GROUP_KIND_LABEL: Record<string, string> = { grade: '학년', class: '반', club: '동아리', staff: '교직원', custom: '기타' };
@@ -718,7 +718,7 @@ export function MembersPage({ ctx }: { ctx: Ctx }) {
         <p className="warn">앱별 소속 정보를 아직 받지 못했습니다. 지금은 <b>전체 사용자</b>로만 나눠 볼 수 있고, 앱 배지는 앱별 명부 동기화가 되면 나타납니다.</p>
       )}
       {data && !dirReady && (
-        <p className="warn">그룹 배지·그룹 연결은 허브 서버(hub-users)를 새로 올린 뒤에 켜집니다. 은길님 PC에서 <code>node scripts/deploy-hub.mjs --only hub-users</code> 를 한 번 실행해 주세요. 그동안에도 추가·이름 수정·역할·CSV는 그대로 됩니다.</p>
+        <p className="warn">그룹 배지·그룹 연결은 허브 서버(hub-users)를 새로 올린 뒤에 켜집니다. 관리자 PC에서 <code>node scripts/deploy-hub.mjs --only hub-users</code> 를 한 번 실행해 주세요. 그동안에도 추가·이름 수정·역할·CSV는 그대로 됩니다.</p>
       )}
       {err && <p className="error" role="alert">{err}</p>}
 
