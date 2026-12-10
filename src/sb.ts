@@ -210,15 +210,29 @@ export type HubUser = {
   app_slugs?: string[];
   /** 가입한 앱 이름까지 붙인 목록 */
   app_names?: HubUserApp[];
+  /** 소속 그룹(부서·반·동아리). 옛 서버면 없음 */
+  groups?: HubUserGroup[];
   /** 관리자·개발자이거나, 앱 소속이 없는 허브 가입자 */
   is_hub_member?: boolean;
 };
+/** 사용자가 속한 그룹 하나 (bmr_admin.group_members, 메일 기준) */
+export type HubUserGroup = { id: number; slug: string; name: string; kind: string; role: 'leader' | 'member' | string };
+/** 허브에 등록된 그룹 하나 (관리 상자·그룹 배지에 쓴다) */
+export type HubGroup = { id: number; slug: string; name: string; kind: string; members: number };
+/** 앱 담당자 지정에 쓰는 앱 하나 (id 포함) */
+export type HubAppRef = { id: number; slug: string; name: string; status?: string };
 export type HubUsersRes = {
   users: HubUser[];
   /** 등록된 앱과 앱별 사용자 수 (옛 서버면 없음) */
   apps?: HubAppSummary[];
   /** 앱별 소속 정보를 서버가 줬는지. 옛 서버면 false/없음 */
   apps_ready?: boolean;
+  /** 전체 그룹 목록 (관리 상자·그룹 일괄 추가). 옛 서버면 없음 */
+  all_groups?: HubGroup[];
+  /** 전체 앱 목록 (앱 담당자 지정). 옛 서버면 없음 */
+  all_apps?: HubAppRef[];
+  /** 서버가 그룹 정보를 줬는지. 옛 서버·옛 DB면 false/없음 */
+  directory_ready?: boolean;
   me: { id: string; email: string };
 };
 export async function usersApi<T = unknown>(session: Session, action: string, body: Record<string, unknown> = {}): Promise<T> {
