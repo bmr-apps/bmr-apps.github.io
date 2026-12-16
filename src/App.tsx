@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { configured, sb, login, signUp, loginWithGoogle, oauthError, ROLE_LABEL, healthState, type HealthState, type Profile, type Status } from './sb';
-import { Landing, AppsPage } from './pages/Apps';
+import { AppsPage } from './pages/Apps';
+import { Landing } from './pages/Home';
 import { GuidePage, QuickStartPage } from './pages/Guide';
 import { AiGuidePage } from './pages/AiStart';
 import { RequestsPage } from './pages/Requests';

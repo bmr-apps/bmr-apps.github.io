@@ -10,49 +10,7 @@ import { DevInfoSection } from './DevInfo';
 import { SelfServiceSection } from './SelfService';
 import { AiStartCard } from './AiStart';
 
-/** 첫 화면: 누구나 보는 운영 중 앱 바로가기 */
-export function Landing({ ctx }: { ctx: Ctx }) {
-  const [apps, setApps] = useState<Pick<App, 'id' | 'slug' | 'name' | 'description' | 'url' | 'card_icon' | 'card_logo_url' | 'card_color'>[] | null>(null);
-  const [err, setErr] = useState('');
-  useEffect(() => {
-    sb.from('apps').select('id, slug, name, description, url, card_icon, card_logo_url, card_color').eq('status', 'active').order('sort').order('name')
-      .then(({ data, error }) => { if (error) setErr(errMsg(error)); setApps(data ?? []); });
-  }, [ctx.session]);
-  return (
-    <section>
-      <div className="hero">
-        <div className="hero-copy">
-          <Link to="/" className="eyebrow brand-title">BMR APPS</Link>
-          <h2>별무리 개발자들이 함께 만들고 나누는 공간</h2>
-          <p className="muted">필요한 앱을 눌러 바로 여세요. 새 앱이 필요하면 가입한 뒤, 개발자로 승인되면 신청할 수 있어요.</p>
-          <div className="hero-cta">
-            <a className="btn" href="#apps">서비스 둘러보기</a>
-            <Link to="/guide" className="btn">개발 시작 가이드</Link>
-            {ctx.session ? <Link to="/hub/apps" className="btn alt">관리 허브</Link> : <Link to="/hub/login" className="btn alt">로그인 · 가입</Link>}
-          </div>
-        </div>
-        {/* 색과 도형만으로 그린 격자 (이모지·글자 없음, CSS 만) */}
-        <div className="hero-art" aria-hidden="true">
-          <i className="b-paper s-coral q2" /><i className="b-yellow s-green q-bl" /><i className="b-purple n" /><i className="b-cyan s-paper arch" /><i className="b-green s-yellow stairs" /><i className="b-yellow s-cyan squares" /><i className="b-coral s-yellow q-tr" /><i className="b-paper s-purple dots" /><i className="b-navy s-yellow zigzag" /><i className="b-cyan n" /><i className="b-paper s-green ring" /><i className="b-yellow s-coral q-br" />
-        </div>
-      </div>
-      <div className="band" id="apps">
-      <div className="section-head"><h2>운영 중인 앱 {apps && <span className="cnt">{apps.length}</span>}</h2></div>
-      {err && <p className="error" role="alert">{err}</p>}
-      {apps === null ? <p className="muted">불러오는 중…</p> : apps.length === 0 ? <div className="card empty">🌙 아직 운영 중인 앱이 없습니다.</div> : (
-        <div className="tiles">{apps.map((a) => (
-          <a key={a.id} className={`tile tone-${cardTone(a.slug, a.card_color)}`} style={cardToneStyle(a.card_color)} href={a.url} target="_blank" rel="noopener noreferrer">
-            <AppGlyph app={a} />
-            <b className="tile-title">{a.name}</b>
-            <span className="tile-desc">{a.description}</span>
-            <span className="tile-foot"><span className="sdot s-active" />운영 중<span className="tile-url">{a.url.replace(/^https?:\/\//, '')}</span></span>
-            <span className="tile-cta" aria-hidden="true">열기 ↗</span>
-          </a>))}
-        </div>)}
-      </div>
-    </section>
-  );
-}
+// 첫 화면(메인 · 앱스토어)은 pages/Home.tsx 에 있다.
 
 const empty = { slug: '', name: '', description: '', url: '', repo_url: '', supabase_ref: '', status: 'active' as Status, note: '', sort: 100 };
 type F = 'all' | 'mine' | Status;

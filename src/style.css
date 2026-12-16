@@ -764,3 +764,117 @@ table.compact code { overflow-wrap: anywhere; word-break: break-all; }
 }
 .g-ai-link { background: var(--purple-mid); }
 .g-ai-link:hover { background: var(--purple); color: #fff; }
+
+/* ---------- 메인 · 앱스토어 ---------- */
+/* 앱스토어의 정보 구조(추천 스포트라이트 → 분류 칩 → 앱 카드)를 BMR APPS 톤(0px 모서리·2px 검은 선·딱딱한 그림자)으로 */
+.store { display: block; }
+.store-top { display: flex; align-items: flex-end; gap: 20px 24px; flex-wrap: wrap; margin: 2px 0 22px; }
+.store-title { flex: 1 1 320px; min-width: 0; }
+.store-title .eyebrow { align-self: flex-start; display: inline-block; margin: 0 0 8px; padding: 2px 9px; background: var(--yellow); color: #000; border: 1.5px solid #000; }
+.store-title h2 { font-size: 40px; letter-spacing: -0.035em; }
+.store-title p { margin: 8px 0 0; font-size: 16px; font-weight: 600; max-width: 40em; }
+.store-search { flex: 1 1 240px; max-width: 340px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 12px; background: var(--bg); border: var(--border); }
+.store-search:focus-within { box-shadow: 4px 4px 0 var(--cyan); }
+.store-search .s-ico { font-size: 15px; line-height: 1; color: var(--muted); }
+.store-search input { flex: 1; min-width: 0; padding: 11px 2px; border: 0; background: transparent; font-size: 15px; font-weight: 700; box-shadow: none !important; }
+.store-search input::-webkit-search-cancel-button { display: none; }
+.store-search .small { padding: 5px 8px; }
+
+/* 추천 앱: 큰 카드 하나 + 옆에 작은 카드들 */
+.spot { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); border: var(--border); box-shadow: var(--shadow-hard); margin: 0 0 30px; background: var(--card); }
+.spot-hero { position: relative; display: flex; flex-direction: column; gap: 16px; padding: 34px 34px 26px; border-right: var(--border); background: var(--tone-soft, var(--cyan-light)); color: var(--text); text-decoration: none; }
+.spot-hero::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 10px; background: var(--tone-strong, var(--cyan)); border-bottom: var(--border); }
+.spot-hero:hover { background: var(--tone-soft, var(--cyan-light)); color: var(--text); text-decoration: none; }
+.spot-flag { align-self: flex-start; margin-top: 4px; padding: 3px 10px; font-size: 12px; font-weight: 900; letter-spacing: .08em; background: #000; color: var(--yellow); }
+.spot-body { display: flex; align-items: flex-start; gap: 18px; flex: 1; }
+.spot-body .tile-ico { margin: 0; }
+.spot-txt { min-width: 0; }
+.spot-txt h3 { margin: 0 0 8px; font-size: 32px; font-weight: 900; line-height: 1.16; letter-spacing: -0.03em; }
+.spot-txt p { margin: 0; font-size: 16px; font-weight: 650; color: var(--text); opacity: .82; max-width: 26em; }
+.spot-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.spot-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-right: auto; font-size: 12.5px; font-weight: 800; }
+.spot-url { color: var(--muted); font-weight: 600; }
+.spot-btn { padding: 10px 20px; font-size: 14px; font-weight: 900; letter-spacing: .04em; background: #000; color: #fff; border: var(--bw) solid #000; }
+.spot-hero:hover .spot-btn { background: var(--hover); color: #000; border-color: #000; }
+.spot-side { display: grid; grid-auto-rows: 1fr; }
+.spot-mini { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: var(--border); color: var(--text); text-decoration: none; }
+.spot-mini:last-child { border-bottom: 0; }
+.spot-mini:hover { background: var(--green-light); color: var(--text); text-decoration: none; }
+.spot-mini .tile-ico { margin: 0; }
+.spot-mini-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.spot-mini-txt b { font-size: 15.5px; font-weight: 900; line-height: 1.3; }
+.spot-mini-txt small { font-size: 12.5px; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spot-mini-open { flex: none; font-size: 12px; font-weight: 900; letter-spacing: .04em; padding: 4px 9px; border: 1.5px solid var(--line); background: var(--bg); }
+.spot-more { background: var(--yellow-light); }
+.spot-more:hover { background: var(--yellow); }
+.spot-more .spot-mini-txt b { color: #000; }
+.spot-more:hover .spot-mini-txt small { color: #222; }
+.spot-mini-ico { flex: none; width: 42px; height: 42px; display: grid; place-items: center; font-size: 20px; background: var(--bg); border: var(--bw) solid var(--line); }
+
+/* 분류 칩 */
+.store-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 8px; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { padding: 8px 13px; gap: 7px; font-size: 13.5px; font-weight: 850; color: var(--text); background: var(--bg); border: var(--border); }
+.chip:hover:not(:disabled) { background: var(--green-light); color: var(--text); }
+.chip.on, .chip.on:hover:not(:disabled) { background: var(--yellow); color: #000; box-shadow: 3px 3px 0 var(--ink); }
+.chip .n { min-width: 20px; padding: 0 5px; font-size: 11.5px; font-weight: 900; text-align: center; border: 1.5px solid currentColor; }
+.store-hub { margin-left: auto; }
+
+.store-head { margin-top: 26px; }
+.store-head .cnt { background: var(--cyan); }
+
+/* 앱 카드 */
+.store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); gap: 18px; }
+.app-card { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 22px 20px 16px; background: var(--card); border: var(--border); color: var(--text); text-decoration: none; transition: box-shadow .12s, transform .12s; }
+.app-card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 8px; background: var(--tone-strong, var(--cyan)); border-bottom: var(--border); }
+.app-card:hover { background: var(--card); color: var(--text); text-decoration: none; box-shadow: var(--shadow-hard); transform: translate(-2px, -2px); }
+.app-card:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.app-card-head { display: flex; align-items: center; gap: 13px; margin-top: 4px; }
+.app-card-head .tile-ico { margin: 0; }
+.app-card-txt { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.app-card-name { font-size: 18.5px; font-weight: 900; line-height: 1.28; letter-spacing: -0.02em; }
+.app-card-sub { font-size: 12px; font-weight: 800; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-card-desc { flex: 1; font-size: 14px; font-weight: 550; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.app-card-foot { display: flex; align-items: center; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
+.app-card-url { flex: 1; min-width: 0; font-size: 11.5px; font-weight: 650; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-card-open { flex: none; padding: 5px 12px; font-size: 12.5px; font-weight: 900; letter-spacing: .04em; background: var(--bg); border: var(--bw) solid var(--line); }
+.app-card:hover .app-card-open { background: var(--hover); color: #000; }
+.app-card .app-card-cat, .spot-meta .app-card-cat { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; font-size: 11.5px; font-weight: 850; background: var(--tone-soft, var(--cyan-light)); color: var(--text); border: 1.5px solid var(--line); }
+.spot-meta .app-card-cat { background: var(--bg); }
+
+/* 아이콘 크기 (스포트라이트용) */
+.tile-ico.xl { width: 88px; height: 88px; font-size: 42px; }
+.tile-ico.xl img { padding: 6px; }
+
+/* 아래쪽: 앱 만들기 안내 */
+.store-cta { display: flex; align-items: center; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; margin: 30px 0 0; padding: 20px 24px; background: var(--bg-alt); border: var(--border); border-left-width: 8px; border-left-color: var(--cyan); }
+.store-cta-txt { display: flex; flex-direction: column; gap: 3px; }
+.store-cta-txt b { font-size: 18px; font-weight: 900; }
+.store-cta-txt span { font-size: 14px; font-weight: 600; color: var(--muted); }
+.store-cta .row { margin: 0; }
+
+[data-theme="dark"] .spot-btn { background: #f5f5f5; color: #000; border-color: #f5f5f5; }
+[data-theme="dark"] .spot-hero:hover .spot-btn { background: var(--hover); color: #000; border-color: var(--hover); }
+
+@media (max-width: 980px) {
+  .spot { grid-template-columns: 1fr; box-shadow: 5px 5px 0 var(--ink); }
+  .spot-hero { border-right: 0; border-bottom: var(--border); padding: 28px 24px 22px; }
+  .spot-txt h3 { font-size: 27px; }
+}
+@media (max-width: 640px) {
+  .store-top { margin-bottom: 16px; }
+  .store-title h2 { font-size: 29px; }
+  .store-title p { font-size: 14.5px; }
+  .store-search { flex: 1 1 100%; max-width: none; }
+  .spot-hero { padding: 24px 18px 20px; gap: 12px; }
+  .spot-body { gap: 12px; }
+  .spot-txt h3 { font-size: 23px; }
+  .spot-txt p { font-size: 14.5px; }
+  .tile-ico.xl { width: 64px; height: 64px; font-size: 30px; }
+  .spot-btn { padding: 9px 16px; font-size: 13px; }
+  .store-grid { grid-template-columns: 1fr; }
+  .store-hub { margin-left: 0; }
+  .store-cta { padding: 16px; }
+  .store-cta .row { width: 100%; }
+  .store-cta .row > * { flex: 1 1 auto; text-align: center; }
+}
