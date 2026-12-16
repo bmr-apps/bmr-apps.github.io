@@ -874,6 +874,9 @@ table.compact code { overflow-wrap: anywhere; word-break: break-all; }
   .spot-btn { padding: 9px 16px; font-size: 13px; }
   .store-grid { grid-template-columns: minmax(0, 1fr); }
   .store-hub { margin-left: 0; }
+  /* 좁은 화면: 분류 칩은 한 줄로 두고 옆으로 밀어 본다 (여러 줄로 쌓이면 카드가 화면 밖으로 밀림) */
+  .chips { flex-wrap: nowrap; overflow-x: auto; padding: 2px 2px 6px; margin: 0 -2px; scrollbar-width: thin; }
+  .chip { flex: none; }
   .store-cta { padding: 16px; }
   .store-cta .row { width: 100%; }
   .store-cta .row > * { flex: 1 1 auto; text-align: center; }
