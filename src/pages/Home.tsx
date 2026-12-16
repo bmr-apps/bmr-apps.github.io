@@ -85,6 +85,13 @@ export function Landing({ ctx }: { ctx: Ctx }) {
                 : mine.length ? '아이콘을 누르면 바로 열립니다.'
                   : '설치한 앱이 여기에 모입니다.'}
               {!ctx.session && !editing && <span className="drawer-note"> 로그인하면 다른 기기에서도 같은 서랍을 써요.</span>}
+              {/* 계정 저장 실패는 조용히 넘기지 않는다 — 이 브라우저에만 담겨 있다는 것을 알린다 */}
+              {drawer.save === 'error' && (
+                <span className="drawer-note error">
+                  계정에 저장하지 못했어요 — 이 브라우저에만 담겨 있고 다른 기기에는 아직 안 보입니다.{" "}
+                  <button type="button" className="ghost small" onClick={drawer.retry}>다시 시도</button>
+                </span>
+              )}
             </p>
           </div>
           {mine.length > 0 && (
