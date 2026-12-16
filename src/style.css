@@ -824,13 +824,13 @@ table.compact code { overflow-wrap: anywhere; word-break: break-all; }
 .store-head .cnt { background: var(--cyan); }
 
 /* 앱 카드 */
-.store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); gap: 18px; }
+.store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(318px, 1fr)); gap: 18px; }
 .app-card { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 22px 20px 16px; background: var(--card); border: var(--border); color: var(--text); text-decoration: none; transition: box-shadow .12s, transform .12s; }
 .app-card::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 8px; background: var(--tone-strong, var(--cyan)); border-bottom: var(--border); }
 .app-card:hover { background: var(--card); color: var(--text); text-decoration: none; box-shadow: var(--shadow-hard); transform: translate(-2px, -2px); }
 .app-card:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .app-card-head { display: flex; align-items: center; gap: 13px; margin-top: 4px; }
-.app-card-head .tile-ico { margin: 0; }
+.app-card-head .tile-ico { margin: 0; width: 58px; height: 58px; font-size: 28px; }
 .app-card-txt { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .app-card-name { font-size: 18.5px; font-weight: 900; line-height: 1.28; letter-spacing: -0.02em; }
 .app-card-sub { font-size: 12px; font-weight: 800; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
