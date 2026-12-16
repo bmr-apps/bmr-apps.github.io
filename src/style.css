@@ -786,7 +786,9 @@ table.compact code { overflow-wrap: anywhere; word-break: break-all; }
 .spot-hero::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 10px; background: var(--tone-strong, var(--cyan)); border-bottom: var(--border); }
 .spot-hero:hover { background: var(--tone-soft, var(--cyan-light)); color: var(--text); text-decoration: none; }
 .spot-flag { align-self: flex-start; margin-top: 4px; padding: 3px 10px; font-size: 12px; font-weight: 900; letter-spacing: .08em; background: #000; color: var(--yellow); }
-.spot-body { display: flex; align-items: center; gap: 18px; flex: 1; }
+.spot-main { display: flex; flex: 1; min-width: 0; color: var(--text); text-decoration: none; }
+.spot-main:hover { background: transparent; color: var(--text); text-decoration: none; }
+.spot-body { display: flex; align-items: center; gap: 18px; flex: 1; min-width: 0; }
 .spot-body .tile-ico { margin: 0; }
 .spot-txt { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .spot-txt h3 { margin: 0 0 8px; font-size: 32px; font-weight: 900; line-height: 1.16; letter-spacing: -0.03em; }
@@ -797,9 +799,16 @@ table.compact code { overflow-wrap: anywhere; word-break: break-all; }
 .spot-btn { padding: 10px 20px; font-size: 14px; font-weight: 900; letter-spacing: .04em; background: #000; color: #fff; border: var(--bw) solid #000; }
 .spot-hero:hover .spot-btn { background: var(--hover); color: #000; border-color: #000; }
 .spot-side { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: 1fr; }
-.spot-mini { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: var(--border); color: var(--text); text-decoration: none; }
+.spot-mini { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: var(--border); color: var(--text); text-decoration: none; }
 .spot-mini:last-child { border-bottom: 0; }
 .spot-mini:hover { background: var(--green-light); color: var(--text); text-decoration: none; }
+.spot-mini-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 2px 0; color: var(--text); text-decoration: none; }
+.spot-mini-main:hover { background: transparent; color: var(--text); text-decoration: none; }
+/* 스포트라이트 옆 카드의 작은 설치 단추 */
+.mini-install { flex: none; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; font-size: 15px; font-weight: 900; line-height: 1; background: var(--bg); color: var(--text); border: var(--bw) solid var(--line); cursor: pointer; box-shadow: none; }
+.mini-install:hover { background: var(--yellow); color: #000; }
+.mini-install.on { background: var(--green); color: #000; }
+.mini-install.on:hover { background: var(--green-mid); }
 .spot-mini .tile-ico { margin: 0; }
 .spot-mini-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .spot-mini-txt b { font-size: 15.5px; font-weight: 900; line-height: 1.3; }
@@ -810,6 +819,62 @@ table.compact code { overflow-wrap: anywhere; word-break: break-all; }
 .spot-more .spot-mini-txt b { color: #000; }
 .spot-more:hover .spot-mini-txt small { color: #222; }
 .spot-mini-ico { flex: none; width: 42px; height: 42px; display: grid; place-items: center; font-size: 20px; background: var(--bg); border: var(--bw) solid var(--line); }
+
+/* 내 앱 서랍 — 설치한 앱만 모아 두는 런처 (안드로이드·아이폰 홈 화면처럼 큰 아이콘 격자) */
+.drawer { margin: 0 0 26px; background: var(--card); border: var(--border); box-shadow: var(--shadow-hard); }
+.drawer-head { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 13px 16px; background: var(--bg-alt); border-bottom: var(--border); }
+.drawer-title { flex: 1 1 240px; min-width: 0; }
+.drawer-title h2 { display: flex; align-items: center; gap: 8px; font-size: 20px; }
+.drawer-title .cnt { min-width: 24px; padding: 1px 7px; font-size: 12.5px; font-weight: 900; text-align: center; color: #000; background: var(--yellow); border: 1.5px solid #000; }
+.drawer-title p { margin: 2px 0 0; font-size: 12.5px; font-weight: 600; }
+.drawer-note { display: block; }
+.drawer-edit { flex: none; margin-left: auto; }
+.drawer-edit.on { background: var(--yellow); color: #000; }
+.drawer-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 4px; margin: 0; padding: 14px 12px 16px; list-style: none; }
+.drawer-cell { position: relative; min-width: 0; }
+.drawer-app { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 8px 4px 7px; border: 2px solid transparent; color: var(--text); text-decoration: none; text-align: center; }
+.drawer-app:hover { background: var(--bg-alt); border-color: var(--line); color: var(--text); text-decoration: none; }
+.tile-ico.drawer-ico, .drawer-ico-add { width: 58px; height: 58px; margin: 0; font-size: 28px; box-shadow: 3px 3px 0 var(--ink); }
+.drawer-ico-add { display: grid; place-items: center; font-weight: 900; background: var(--bg); color: var(--muted); border: var(--bw) dashed var(--line); box-shadow: none; }
+.drawer-app:hover .drawer-ico-add { background: var(--yellow-light); color: var(--text); }
+.drawer-name { max-width: 100%; font-size: 12px; font-weight: 850; line-height: 1.28; letter-spacing: -.01em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* 편집 모드: 타일은 빼기·순서 바꾸기 단추가 있는 칸이 된다 */
+.drawer-grid.editing { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.drawer-grid.editing .drawer-app { gap: 5px; padding: 8px 4px 6px; background: var(--bg-alt); border: 2px dashed var(--line-soft); }
+.drawer-acts { display: flex; justify-content: center; gap: 2px; }
+.drawer-acts button { min-width: 24px; padding: 2px 3px; font-size: 11px; font-weight: 900; line-height: 1.4; background: var(--bg); color: var(--text); border: 1.5px solid var(--line); cursor: pointer; box-shadow: none; }
+.drawer-acts button:hover:not(:disabled) { background: var(--hover); color: #000; }
+.drawer-acts button:disabled { opacity: .3; cursor: default; }
+.drawer-acts .rm { background: var(--coral-light); }
+.drawer-acts .rm:hover:not(:disabled) { background: var(--coral); color: var(--text); }
+/* 빈 서랍: 앱스토어로 안내 + 추천 앱 한 번에 담기 */
+.drawer-empty { display: flex; align-items: flex-start; gap: 14px; padding: 18px 16px 20px; }
+.drawer-empty-ico { flex: none; width: 46px; height: 46px; display: grid; place-items: center; font-size: 22px; background: var(--yellow-light); border: var(--bw) solid var(--line); }
+.drawer-empty-txt { min-width: 0; }
+.drawer-empty-txt > b { display: block; font-size: 15px; font-weight: 900; }
+.drawer-empty-txt p { margin: 3px 0 0; font-size: 12.5px; font-weight: 600; max-width: 44em; }
+.drawer-suggest { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 11px; }
+.suggest-btn { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px 5px 5px; font-size: 12.5px; font-weight: 850; background: var(--bg); color: var(--text); border: var(--bw) solid var(--line); cursor: pointer; }
+.suggest-btn:hover { background: var(--green-light); }
+.suggest-btn b { font-size: 11.5px; font-weight: 900; color: var(--muted); }
+.tile-ico.xs { width: 26px; height: 26px; margin: 0; font-size: 14px; border-width: 1.5px; }
+
+/* 앱스토어 머리말 (서랍 ↔ 앱스토어 구분) */
+.store-sub { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 16px; padding: 10px 14px; background: var(--bg-alt); border: var(--border); border-left-width: 8px; border-left-color: var(--yellow); }
+.store-sub-ico { flex: none; font-size: 18px; }
+.store-sub-txt { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.store-sub-txt b { display: flex; align-items: center; gap: 7px; font-size: 15.5px; font-weight: 900; }
+.store-sub-txt .cnt { min-width: 22px; padding: 0 6px; font-size: 11.5px; font-weight: 900; text-align: center; color: #000; background: var(--cyan); border: 1.5px solid #000; }
+.store-sub-txt span { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.store-sub .store-hub { margin-left: auto; }
+.store-tally { margin-left: auto; font-size: 12.5px; font-weight: 800; }
+
+/* 설치 / ✓ 설치됨 */
+.install-btn { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 5px 11px; font-size: 12.5px; font-weight: 900; letter-spacing: .02em; background: var(--bg); color: var(--text); border: var(--bw) solid var(--line); cursor: pointer; box-shadow: none; }
+.install-btn:hover { background: var(--yellow); color: #000; }
+.install-btn.on { background: var(--green-light); }
+.install-btn.on:hover { background: var(--coral-light); color: var(--text); }
+.install-btn.lg { padding: 9px 16px; font-size: 13.5px; }
 
 /* 분류 칩 */
 .store-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 8px; }
@@ -835,6 +900,8 @@ table.compact code { overflow-wrap: anywhere; word-break: break-all; }
 .app-card-name { font-size: 18.5px; font-weight: 900; line-height: 1.28; letter-spacing: -0.02em; }
 .app-card-sub { font-size: 12px; font-weight: 800; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-card-desc { flex: 1; font-size: 14px; font-weight: 550; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.app-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; color: var(--text); text-decoration: none; }
+.app-card-main:hover { background: transparent; color: var(--text); text-decoration: none; }
 .app-card-foot { display: flex; align-items: center; gap: 10px; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 .app-card-url { flex: 1; min-width: 0; font-size: 11.5px; font-weight: 650; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-card-open { flex: none; padding: 5px 12px; font-size: 12.5px; font-weight: 900; letter-spacing: .04em; background: var(--bg); border: var(--bw) solid var(--line); }
@@ -874,6 +941,23 @@ table.compact code { overflow-wrap: anywhere; word-break: break-all; }
   .spot-btn { padding: 9px 16px; font-size: 13px; }
   .store-grid { grid-template-columns: minmax(0, 1fr); }
   .store-hub { margin-left: 0; }
+  /* 서랍은 좁은 화면에서 4칸 (390px 기준) — 아이콘과 이름만 남기고 촘촘하게 */
+  .drawer { margin-bottom: 20px; box-shadow: 5px 5px 0 var(--ink); }
+  .drawer-head { padding: 11px 12px; }
+  .drawer-title h2 { font-size: 18px; }
+  .drawer-title p { font-size: 12px; }
+  .drawer-grid { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 2px; padding: 10px 8px 12px; }
+  .tile-ico.drawer-ico, .drawer-ico-add { width: 52px; height: 52px; font-size: 25px; }
+  .drawer-name { font-size: 11.5px; }
+  .drawer-empty { gap: 10px; padding: 14px 12px 16px; }
+  .drawer-empty-ico { display: none; }
+  .store-sub { padding: 9px 12px; }
+  .install-btn { padding: 5px 9px; font-size: 12px; }
+  .install-btn.lg { padding: 8px 13px; }
+  .mini-install { width: 32px; height: 32px; }
+  /* 좁은 화면 스포트라이트: 주소는 한 줄을 다 쓰고, 설치·열기 단추가 나란히 앉는다 */
+  .spot-foot { gap: 8px; }
+  .spot-foot .spot-url { flex: 1 1 100%; margin-right: 0; }
   /* 좁은 화면: 분류 칩은 한 줄로 두고 옆으로 밀어 본다 (여러 줄로 쌓이면 카드가 화면 밖으로 밀림) */
   .chips { flex-wrap: nowrap; overflow-x: auto; padding: 2px 2px 6px; margin: 0 -2px; scrollbar-width: thin; }
   .chip { flex: none; }
