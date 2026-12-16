@@ -796,7 +796,7 @@ table.compact code { overflow-wrap: anywhere; word-break: break-all; }
 .spot-url { margin-right: auto; color: var(--muted); font-size: 12.5px; font-weight: 650; }
 .spot-btn { padding: 10px 20px; font-size: 14px; font-weight: 900; letter-spacing: .04em; background: #000; color: #fff; border: var(--bw) solid #000; }
 .spot-hero:hover .spot-btn { background: var(--hover); color: #000; border-color: #000; }
-.spot-side { display: grid; grid-auto-rows: 1fr; }
+.spot-side { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: 1fr; }
 .spot-mini { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: var(--border); color: var(--text); text-decoration: none; }
 .spot-mini:last-child { border-bottom: 0; }
 .spot-mini:hover { background: var(--green-light); color: var(--text); text-decoration: none; }
