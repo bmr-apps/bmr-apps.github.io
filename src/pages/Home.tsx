@@ -47,7 +47,8 @@ export function Landing({ ctx }: { ctx: Ctx }) {
         </div>
         <div className="store-search">
           <span className="s-ico" aria-hidden="true">🔎</span>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="앱 이름·설명 검색" aria-label="앱 검색" type="search" />
+          <input value={q} onChange={(e) => { setQ(e.target.value); if (e.target.value.trim() && cat !== ALL) setCat(ALL); }}
+            placeholder="앱 이름·설명 검색" aria-label="앱 검색" type="search" />
           {q && <button type="button" className="ghost small" onClick={() => setQ('')} aria-label="검색어 지우기">✕</button>}
         </div>
       </div>
@@ -120,7 +121,7 @@ export function Landing({ ctx }: { ctx: Ctx }) {
       {apps === null ? <p className="muted">불러오는 중…</p>
         : shown.length === 0 ? (
           <div className="card empty">
-            {s ? <>‘{q.trim()}’ 에 맞는 앱이 없습니다.</> : <>아직 운영 중인 앱이 없습니다.</>}
+            {s ? <>‘{q.trim()}’에 맞는 앱이 없습니다.</> : <>아직 운영 중인 앱이 없습니다.</>}
             {filtering && <div className="row wrap" style={{ justifyContent: 'center', marginTop: 12 }}>
               <button type="button" className="ghost" onClick={() => { setCat(ALL); setQ(''); }}>전체 앱 보기</button>
             </div>}
