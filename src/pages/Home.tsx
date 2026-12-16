@@ -65,14 +65,14 @@ export function Landing({ ctx }: { ctx: Ctx }) {
               <div className="spot-txt">
                 <h3>{hero.name}</h3>
                 <p>{hero.description || '설명이 아직 없습니다.'}</p>
+                <span className="spot-meta">
+                  <span className="app-card-cat">{hero.cat.icon} {hero.cat.label}</span>
+                  <span className="sdot s-active" />운영 중
+                </span>
               </div>
             </div>
             <div className="spot-foot">
-              <span className="spot-meta">
-                <span className="app-card-cat">{hero.cat.icon} {hero.cat.label}</span>
-                <span className="sdot s-active" />운영 중
-                <span className="spot-url">{hero.url.replace(/^https?:\/\//, '')}</span>
-              </span>
+              <span className="spot-url">{hero.url.replace(/^https?:\/\//, '')}</span>
               <span className="spot-btn">열기 ↗</span>
             </div>
           </a>

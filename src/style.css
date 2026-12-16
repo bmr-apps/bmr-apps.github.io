@@ -782,18 +782,18 @@ table.compact code { overflow-wrap: anywhere; word-break: break-all; }
 
 /* 추천 앱: 큰 카드 하나 + 옆에 작은 카드들 */
 .spot { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); border: var(--border); box-shadow: var(--shadow-hard); margin: 0 0 30px; background: var(--card); }
-.spot-hero { position: relative; display: flex; flex-direction: column; gap: 16px; padding: 34px 34px 26px; border-right: var(--border); background: var(--tone-soft, var(--cyan-light)); color: var(--text); text-decoration: none; }
+.spot-hero { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 18px; padding: 34px 34px 26px; border-right: var(--border); background: var(--tone-soft, var(--cyan-light)); color: var(--text); text-decoration: none; }
 .spot-hero::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 10px; background: var(--tone-strong, var(--cyan)); border-bottom: var(--border); }
 .spot-hero:hover { background: var(--tone-soft, var(--cyan-light)); color: var(--text); text-decoration: none; }
 .spot-flag { align-self: flex-start; margin-top: 4px; padding: 3px 10px; font-size: 12px; font-weight: 900; letter-spacing: .08em; background: #000; color: var(--yellow); }
-.spot-body { display: flex; align-items: flex-start; gap: 18px; flex: 1; }
+.spot-body { display: flex; align-items: center; gap: 18px; flex: 1; }
 .spot-body .tile-ico { margin: 0; }
-.spot-txt { min-width: 0; }
+.spot-txt { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .spot-txt h3 { margin: 0 0 8px; font-size: 32px; font-weight: 900; line-height: 1.16; letter-spacing: -0.03em; }
 .spot-txt p { margin: 0; font-size: 16px; font-weight: 650; color: var(--text); opacity: .82; max-width: 26em; }
-.spot-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.spot-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-right: auto; font-size: 12.5px; font-weight: 800; }
-.spot-url { color: var(--muted); font-weight: 600; }
+.spot-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--line) 26%, transparent); }
+.spot-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; font-weight: 800; }
+.spot-url { margin-right: auto; color: var(--muted); font-size: 12.5px; font-weight: 650; }
 .spot-btn { padding: 10px 20px; font-size: 14px; font-weight: 900; letter-spacing: .04em; background: #000; color: #fff; border: var(--bw) solid #000; }
 .spot-hero:hover .spot-btn { background: var(--hover); color: #000; border-color: #000; }
 .spot-side { display: grid; grid-auto-rows: 1fr; }
