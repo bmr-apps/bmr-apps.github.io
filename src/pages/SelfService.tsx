@@ -127,7 +127,7 @@ function AppOwners({ ctx, d, reload }: { ctx: Ctx; d: DevInfoRes; reload: () => 
   const max = p?.limits.owner_max ?? 10;
   return (
     <>
-      <h5>🧑‍💻 담당 개발자 <span className="muted" style={{ fontWeight: 500 }}>· {owners.length}/{max}명</span></h5>
+      <h5>🧑‍💻 담당 개발자 (직접 관리) <span className="muted" style={{ fontWeight: 500 }}>· {owners.length}/{max}명</span></h5>
       <p className="muted small" style={{ margin: '0 0 6px' }}>허브에 <b>가입한 이메일</b>로 담당자를 넣고 뺍니다. GitHub 아이디가 있으면 이 앱 저장소에 쓰기(push) 권한으로 바로 초대하고, 빼면 권한을 회수합니다. <b>마지막 1명은 뺄 수 없습니다.</b> 모든 변경은 감사 기록에 남습니다.</p>
       {owners.length === 0 ? <p className="muted small" style={{ margin: 0 }}>등록된 담당자가 없습니다.</p> : (
         <table className="compact"><thead><tr><th>이름</th><th>역할</th><th>허브 계정</th><th>GitHub</th><th /></tr></thead><tbody>
