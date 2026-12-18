@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Ctx } from '../App';
-import { sb, devtools, errMsg, type App } from '../sb';
+import { sb, devtools, errMsg, withDeployHint, type App } from '../sb';
 import {
   AppGlyph, CARD_TONES, CARD_TONE_LABEL, EMOJI_PICKER,
   appIcon, appTone, cardTone, cardToneStyle, isEmojiIcon, isHexColor, safeLogoUrl, type CardStyle,
@@ -216,7 +216,7 @@ export function CardStyleSection({ app, ctx, onSaved }: { app: App; ctx: Ctx; on
       setPreviewSrc(null);
       setMsg('앱 정보와 카드 모습을 저장했어요.');
       onSaved();
-    } catch (er) { setErr(errMsg(er)); }
+    } catch (er) { setErr(withDeployHint(errMsg(er))); }
     finally { setBusy(false); }
   };
 
@@ -232,7 +232,7 @@ export function CardStyleSection({ app, ctx, onSaved }: { app: App; ctx: Ctx; on
       if (blobRef.current) { URL.revokeObjectURL(blobRef.current); blobRef.current = null; }
       setMsg('자동 지정으로 되돌렸어요.');
       onSaved();
-    } catch (er) { setErr(errMsg(er)); }
+    } catch (er) { setErr(withDeployHint(errMsg(er))); }
     finally { setBusy(false); }
   };
 

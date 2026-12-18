@@ -264,6 +264,11 @@ export const STEP_LABEL: [string, string][] = [
   ['code', '안내 페이지 올리기'], ['hub', '허브 등록·담당자'], ['mail', '메일 토큰 발급'], ['ai', 'AI 토큰 발급'], ['invite', 'GitHub 초대'], ['dbcred', 'DB 비밀번호 준비'], ['ghsecret', 'DB 자동 반영 설정'], ['health', '서버 함수 연결 확인'],
 ];
 export const GH_LABEL: Record<GhStatus, string> = { invited: '초대됨', active: '권한 있음', failed: '실패', no_repo: '저장소 없음' };
+/** 서버 함수가 아직 새 버전이 아니어서 생긴 오류(알 수 없는 요청)에 안내를 붙인다 — 배포하면 바로 동작한다 */
+export const withDeployHint = (m: string): string =>
+  /알 수 없는 요청|Unknown action|HTTP 400/.test(m) && !/본인이 신청한|학생 개인정보|로그인이 필요|권한이 없/.test(m)
+    ? `${m} — 허브 서버 함수(hub-devtools·hub-provision)를 새 버전으로 배포하면 바로 쓸 수 있습니다.`
+    : m;
 export async function provisionApi<T = Record<string, unknown>>(session: Session, action: string, body: Record<string, unknown> = {}): Promise<T> {
   const r = await fetch(`${SUPABASE_URL}/functions/v1/hub-provision`, {
     method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', apikey: ANON, Authorization: 'Bearer ' + session.access_token },

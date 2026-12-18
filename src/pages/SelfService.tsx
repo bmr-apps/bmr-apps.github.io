@@ -2,7 +2,7 @@
 // 권한은 서버(hub-devtools, DB 함수)가 확인한다. 이 화면은 보여 주기만 한다.
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { Ctx } from '../App';
-import { sb, devtools, errMsg, fmtTime, GH_LABEL, ROLE_LABEL, DEV_REQ_KIND, DEV_REQ_STATUS, type DevInfoRes, type DevRequest, type DevMailRes, type DevAiRes, type DevOwner, type DevProfileRes, type GhStatus, type LogRow } from '../sb';
+import { sb, devtools, errMsg, withDeployHint, fmtTime, GH_LABEL, ROLE_LABEL, DEV_REQ_KIND, DEV_REQ_STATUS, type DevInfoRes, type DevRequest, type DevMailRes, type DevAiRes, type DevOwner, type DevProfileRes, type GhStatus, type LogRow } from '../sb';
 
 const kst = (d: Date) => d.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 const logTime = (s: string) => { const d = new Date(/Z|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z'); return isNaN(+d) ? s : kst(d); };
@@ -106,14 +106,14 @@ function AppOwners({ ctx, d, reload }: { ctx: Ctx; d: DevInfoRes; reload: () => 
       else if (r.member_role && r.member_role !== 'staff' && r.member_role !== 'admin') parts.push('아직 개발자(staff) 승인 전인 계정입니다. 담당자 도구를 쓰려면 관리자에게 개발자 승인을 요청하세요.');
       else if (!f.github_username.trim()) parts.push('GitHub 아이디를 찾지 못했습니다. 저장소 초대는 GitHub 아이디를 넣어 다시 추가하거나 관리자에게 부탁하세요.');
       setMsg(parts.join(' · ')); setF({ email: '', name: '', role: '담당', github_username: '' }); done();
-    } catch (er) { setErr((er as Error).message); } finally { setBusy(''); }
+    } catch (er) { setErr(withDeployHint((er as Error).message)); } finally { setBusy(''); }
   };
   const remove = async (o: DevOwner) => {
     if (!ctx.session) return;
     if (!confirm(`${o.name} 님을 담당자에서 뺄까요?${o.github_username ? `\nGitHub @${o.github_username} 의 이 저장소 권한도 회수합니다.` : ''}`)) return;
     setBusy('rm' + o.id); setErr(''); setMsg('');
     try { const r = await devtools<{ revoked?: string }>(ctx.session, 'owner_remove', { app_id: d.app.id, owner_id: o.id }); setMsg(r.revoked ? `담당자를 뺐습니다. ${r.revoked}` : '담당자를 뺐습니다.'); done(); }
-    catch (er) { setErr((er as Error).message); } finally { setBusy(''); }
+    catch (er) { setErr(withDeployHint((er as Error).message)); } finally { setBusy(''); }
   };
   const sync = async (o: DevOwner) => {
     if (!ctx.session) return;
@@ -121,7 +121,7 @@ function AppOwners({ ctx, d, reload }: { ctx: Ctx; d: DevInfoRes; reload: () => 
     try {
       const r = await devtools<{ github?: { status: GhStatus; error?: string; detail?: string } | null }>(ctx.session, 'owner_sync', { app_id: d.app.id, owner_id: o.id });
       setMsg(r.github ? ghNote(r.github) : 'GitHub 아이디가 없는 담당자입니다.'); done();
-    } catch (er) { setErr((er as Error).message); } finally { setBusy(''); }
+    } catch (er) { setErr(withDeployHint((er as Error).message)); } finally { setBusy(''); }
   };
   const owners = p?.owners ?? [];
   const max = p?.limits.owner_max ?? 10;

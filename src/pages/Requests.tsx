@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { Ctx } from '../App';
-import { sb, errMsg, fmtTime, provisionApi, STEP_LABEL, type Request } from '../sb';
+import { sb, errMsg, withDeployHint, fmtTime, provisionApi, STEP_LABEL, type Request } from '../sb';
 import { notifyEvent } from '../notify';
 import { Pills } from '../ui';
 import { DevRequestsPanel } from './SelfService';
@@ -53,7 +53,7 @@ export function RequestsPage({ ctx }: { ctx: Ctx }) {
         ? '✅ 자동 승인으로 개발 환경이 준비되었습니다. 아래 “내 신청”에서 앱 주소·저장소를 확인하세요.'
         : '자동 승인되어 개발 환경을 만드는 중입니다. 아래 “내 신청”에서 진행 상황을 볼 수 있습니다.');
     } catch (x) {
-      setMsg(`신청했습니다. 자동 승인을 하지 못해 관리자 검토 대기로 남았습니다: ${(x as Error).message}`);
+      setMsg(`신청했습니다. 자동 승인을 하지 못해 관리자 검토 대기로 남았습니다: ${withDeployHint((x as Error).message)}`);
     } finally { setAutoBusy(false); load(); ctx.refreshCounts?.(); }
   };
   const mine = list.filter((r) => r.requested_by === ctx.session?.user.id);
