@@ -14,6 +14,7 @@ export function RequestsPage({ ctx }: { ctx: Ctx }) {
   const [list, setList] = useState<Request[]>([]);
   const [f, setF] = useState({ ...blank, requester_name: ctx.me?.name ?? '', requester_email: ctx.me?.email ?? '' });
   const [msg, setMsg] = useState(''); const [err, setErr] = useState('');
+  const [autoBusy, setAutoBusy] = useState(false);
   const [tab, setTab] = useState<'all' | Request['status']>('all'); const [showForm, setShowForm] = useState(!ctx.isAdmin);
   /** DB 예약어·시스템 이름(check, user, order …)은 만들다가 멈추므로 신청 전에 알려 준다 */
   const slugHint = f.slug ? reservedProblem(f.slug) : null;
@@ -27,12 +28,33 @@ export function RequestsPage({ ctx }: { ctx: Ctx }) {
     if (!f.has_student_pii) return setErr('학생 개인정보를 다루는지 골라 주세요.');
     const bad = reservedProblem(f.slug);
     if (bad) return setErr(bad);
-    const { error } = await sb.from('app_requests').insert({
+    const pii = f.has_student_pii === 'yes';
+    const { data, error } = await sb.from('app_requests').insert({
       requester_name: f.requester_name, requester_email: f.requester_email || null, app_name: f.app_name, slug: f.slug,
-      purpose: f.purpose, data_handled: f.data_handled, has_student_pii: f.has_student_pii === 'yes', github_username: f.github_username,
-    });
+      purpose: f.purpose, data_handled: f.data_handled, has_student_pii: pii, github_username: f.github_username,
+    }).select('id').single();
     if (error) return setErr(errMsg(error));
-    setMsg('신청했습니다. 관리자가 승인하면 개발 환경이 바로 만들어지고, 진행 상황이 이 화면에 표시됩니다.'); setF({ ...blank, requester_name: f.requester_name }); load(); ctx.refreshCounts?.();
+    setF({ ...blank, requester_name: f.requester_name, requester_email: f.requester_email }); load(); ctx.refreshCounts?.();
+    const id = (data as { id: number } | null)?.id;
+    if (pii || !id || !ctx.session) {
+      setMsg(pii
+        ? '신청했습니다. 학생 개인정보를 다루는 앱은 관리자가 검토한 뒤 승인합니다. 진행 상황이 이 화면에 표시됩니다.'
+        : '신청했습니다. 관리자가 승인하면 개발 환경이 바로 만들어지고, 진행 상황이 이 화면에 표시됩니다.');
+      return;
+    }
+    // 학생 개인정보가 없는 앱은 관리자 승인 없이 바로 자동 승인·생성한다 (서버가 본인 신청·has_student_pii=false 를 다시 확인)
+    setMsg('신청했습니다. 학생 개인정보가 없어 자동으로 승인하고 개발 환경을 만들기 시작합니다…');
+    setAutoBusy(true);
+    try {
+      let res = await provisionApi<{ more: boolean; request: Request }>(ctx.session, 'auto_approve', { request_id: id });
+      for (let i = 0; res.more && i < 12; i++) res = await provisionApi(ctx.session, 'run', { request_id: id });
+      notifyEvent(ctx.session, 'app_request', id);
+      setMsg(res.request?.provision_status === 'done'
+        ? '✅ 자동 승인으로 개발 환경이 준비되었습니다. 아래 “내 신청”에서 앱 주소·저장소를 확인하세요.'
+        : '자동 승인되어 개발 환경을 만드는 중입니다. 아래 “내 신청”에서 진행 상황을 볼 수 있습니다.');
+    } catch (x) {
+      setMsg(`신청했습니다. 자동 승인을 하지 못해 관리자 검토 대기로 남았습니다: ${(x as Error).message}`);
+    } finally { setAutoBusy(false); load(); ctx.refreshCounts?.(); }
   };
   const mine = list.filter((r) => r.requested_by === ctx.session?.user.id);
   const others = ctx.isAdmin ? list : mine;
@@ -57,8 +79,9 @@ export function RequestsPage({ ctx }: { ctx: Ctx }) {
         <label>목적·주요 기능<textarea required value={f.purpose} onChange={(e) => setF({ ...f, purpose: e.target.value })} /></label>
         <label>다루는 데이터<textarea value={f.data_handled} onChange={(e) => setF({ ...f, data_handled: e.target.value })} placeholder="예: 학생 이름·학번, 대출 기록" /></label>
         {f.has_student_pii === 'yes' && <p className="warn">학생 개인정보를 다루는 앱은 접근 권한(RLS)과 보관 기간을 승인 전에 함께 검토합니다.</p>}
+        {f.has_student_pii === 'no' && <p className="muted small">학생 개인정보를 다루지 않는 앱은 신청 직후 <b>자동으로 승인</b>되어 저장소·DB·버킷·서버 함수가 바로 만들어집니다. (주소 이름 겹침·예약어만 확인합니다)</p>}
         {err && <p className="error" role="alert">{err}</p>}
-        <div className="row"><button disabled={!!slugHint}>신청하기</button></div>
+        <div className="row"><button disabled={!!slugHint || autoBusy}>{autoBusy ? '자동 승인·만드는 중…' : '신청하기'}</button></div>
       </form>}
       <div className="section-head">
         <h3>{ctx.isAdmin ? '전체 신청 (관리자)' : '내 신청'}</h3>

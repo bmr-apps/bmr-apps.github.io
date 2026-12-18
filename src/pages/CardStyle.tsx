@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { sb, errMsg, type App } from '../sb';
+import type { Ctx } from '../App';
+import { sb, devtools, errMsg, type App } from '../sb';
 import {
   AppGlyph, CARD_TONES, CARD_TONE_LABEL, EMOJI_PICKER,
   appIcon, appTone, cardTone, cardToneStyle, isEmojiIcon, isHexColor, safeLogoUrl, type CardStyle,
@@ -82,9 +83,12 @@ async function toPngFile(blob: Blob) {
   } finally { URL.revokeObjectURL(url); }
 }
 
-/** 앱 정보 창: 관리자 또는 그 앱 담당 개발자가 카드 아이콘·색을 정함. 기본은 자동 지정. */
-export function CardStyleSection({ app, onSaved }: { app: App; onSaved: () => void }) {
+/** 앱 정보 창: 관리자 또는 그 앱 담당 개발자가 앱 이름·설명과 카드 아이콘·색을 정함. 기본은 자동 지정.
+ *  저장은 hub-devtools 의 profile_update 로 보낸다 (서버가 담당자·관리자인지 확인 + 감사 기록). */
+export function CardStyleSection({ app, ctx, onSaved }: { app: App; ctx: Ctx; onSaved: () => void }) {
   const [s, setS] = useState(() => init(app));
+  const [name, setName] = useState(app.name);
+  const [desc, setDesc] = useState(app.description ?? '');
   const [file, setFile] = useState<File | null>(null);
   const [previewSrc, setPreviewSrc] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -95,9 +99,9 @@ export function CardStyleSection({ app, onSaved }: { app: App; onSaved: () => vo
   const blobRef = useRef<string | null>(null);
 
   useEffect(() => {
-    setS(init(app)); setFile(null); setPreviewSrc(null); setErr(''); setMsg('');
+    setS(init(app)); setName(app.name); setDesc(app.description ?? ''); setFile(null); setPreviewSrc(null); setErr(''); setMsg('');
     if (blobRef.current) { URL.revokeObjectURL(blobRef.current); blobRef.current = null; }
-  }, [app.id, app.card_icon, app.card_logo_url, app.card_color, app.updated_at]);
+  }, [app.id, app.name, app.description, app.card_icon, app.card_logo_url, app.card_color, app.updated_at]);
   useEffect(() => () => { if (blobRef.current) URL.revokeObjectURL(blobRef.current); }, []);
 
   const pickFile = (f: File | null) => {
@@ -152,13 +156,13 @@ export function CardStyleSection({ app, onSaved }: { app: App; onSaved: () => vo
       }
       const f = await toPngFile(blob);
       pickFile(f);
-      setMsg('파비콘을 가져왔어요. 미리보기를 확인하고 「카드 모습 저장」을 눌러 주세요.');
+      setMsg('파비콘을 가져왔어요. 미리보기를 확인하고 「앱 정보·카드 저장」을 눌러 주세요.');
     } catch (er) { setErr(errMsg(er)); }
     finally { setImporting(false); }
   };
 
   const preview: CardStyle = {
-    slug: app.slug, name: app.name,
+    slug: app.slug, name: name.trim() || app.name,
     card_icon: s.iconMode === 'emoji' ? s.emoji : null,
     card_logo_url: s.iconMode === 'logo' ? (previewSrc ? null : app.card_logo_url) : null,
     card_color: s.colorMode === 'auto' ? null : s.colorMode === 'custom' ? s.hex : s.tone,
@@ -167,8 +171,11 @@ export function CardStyleSection({ app, onSaved }: { app: App; onSaved: () => vo
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
+    if (!ctx.session) return setErr('로그인이 필요합니다.');
     setBusy(true); setErr(''); setMsg('');
     try {
+      const nextName = name.trim();
+      if (!nextName) throw new Error('앱 이름을 적어 주세요.');
       let card_icon: string | null = null;
       let card_logo_url: string | null = null;
       if (s.iconMode === 'emoji') {
@@ -196,8 +203,10 @@ export function CardStyleSection({ app, onSaved }: { app: App; onSaved: () => vo
         if (!isHexColor(s.hex)) throw new Error('색 값은 #과 16진수 6자리로 적어 주세요. 예: #7e65c1');
         card_color = s.hex;
       }
-      const { error } = await sb.from('apps').update({ card_icon, card_logo_url, card_color }).eq('id', app.id);
-      if (error) throw error;
+      // 앱 이름·설명·카드는 서버(hub-devtools)가 담당자·관리자인지 확인하고 저장하며 감사 기록에 남는다
+      await devtools(ctx.session, 'profile_update', {
+        app_id: app.id, name: nextName, description: desc, card_icon, card_logo_url, card_color,
+      });
       if (s.iconMode !== 'logo' || file) {
         const keep = card_logo_url ? new URL(card_logo_url).pathname.split('/storage/v1/object/public/hub-assets/').pop() : undefined;
         await removeLogos(app.slug, keep && keep.startsWith(`logos/${app.slug}/`) ? keep : undefined);
@@ -205,18 +214,18 @@ export function CardStyleSection({ app, onSaved }: { app: App; onSaved: () => vo
       setFile(null);
       if (blobRef.current) { URL.revokeObjectURL(blobRef.current); blobRef.current = null; }
       setPreviewSrc(null);
-      setMsg('카드 모습을 저장했어요.');
+      setMsg('앱 정보와 카드 모습을 저장했어요.');
       onSaved();
     } catch (er) { setErr(errMsg(er)); }
     finally { setBusy(false); }
   };
 
   const resetAuto = async () => {
+    if (!ctx.session) return setErr('로그인이 필요합니다.');
     if (!confirm('아이콘과 색을 모두 자동 지정으로 되돌릴까요? 올려 둔 로고는 지워집니다.')) return;
     setBusy(true); setErr(''); setMsg('');
     try {
-      const { error } = await sb.from('apps').update({ card_icon: null, card_logo_url: null, card_color: null }).eq('id', app.id);
-      if (error) throw error;
+      await devtools(ctx.session, 'profile_update', { app_id: app.id, card_icon: null, card_logo_url: null, card_color: null });
       await removeLogos(app.slug);
       setS(init({ ...app, card_icon: null, card_logo_url: null, card_color: null }));
       setFile(null); setPreviewSrc(null);
@@ -229,13 +238,16 @@ export function CardStyleSection({ app, onSaved }: { app: App; onSaved: () => vo
 
   return (
     <form className="card-style" onSubmit={save}>
-      <h4>🎨 카드 꾸미기</h4>
-      <p className="muted">첫 화면과 서비스 목록에 보이는 아이콘과 색을 정해요. 고르지 않으면 주소 이름으로 자동 지정됩니다.</p>
+      <h4>🎨 앱 정보·카드 꾸미기</h4>
+      <p className="muted">앱 이름·설명과 첫 화면에 보이는 카드 아이콘·색을 정해요. 모든 변경은 감사 기록에 남습니다.</p>
+
+      <label>앱 이름<input required value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder="예: 도서 대출 관리" /></label>
+      <label>앱 설명<textarea value={desc} maxLength={1000} rows={2} onChange={(e) => setDesc(e.target.value)} placeholder="무엇을 하는 앱인지 한두 문장으로" /></label>
 
       <div className={`tile preview tone-${tone}`} style={cardToneStyle(preview.card_color)} aria-hidden="true">
         <AppGlyph app={preview} previewSrc={s.iconMode === 'logo' ? previewSrc : null} alt="" />
-        <b className="tile-title">{app.name}</b>
-        <span className="tile-desc">{app.description || '설명이 없습니다.'}</span>
+        <b className="tile-title">{preview.name}</b>
+        <span className="tile-desc">{desc.trim() || '설명이 없습니다.'}</span>
       </div>
 
       <fieldset>
@@ -305,7 +317,7 @@ export function CardStyleSection({ app, onSaved }: { app: App; onSaved: () => vo
       {err && <p className="error" role="alert">{err}</p>}
       {msg && <p className="ok" role="status">{msg}</p>}
       <div className="row">
-        <button disabled={busy || importing}>{busy ? '저장 중…' : '카드 모습 저장'}</button>
+        <button disabled={busy || importing}>{busy ? '저장 중…' : '앱 정보·카드 저장'}</button>
         <button type="button" className="ghost" disabled={busy || importing} onClick={resetAuto}>자동으로 되돌리기</button>
       </div>
     </form>

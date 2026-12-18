@@ -352,7 +352,7 @@ function LoginPage({ session }: { session: Session | null }) {
       {err && <p className="error" role="alert">{err}</p>}
       <button disabled={busy}>{busy ? '처리 중…' : mode === 'login' ? '로그인' : '가입하기'}</button>
       <button type="button" className="ghost" onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setErr(''); }}>{mode === 'login' ? '처음이면 가입하기' : '로그인으로 돌아가기'}</button>
-      <p className="muted small-note">처음 가입하면 <b>일반 사용자</b>로 시작해요. 앱 신청은 관리자가 <b>개발자</b>로 올린 뒤에 할 수 있어요. 같은 메일로 이미 가입했다면 구글로 로그인해도 같은 계정으로 들어갑니다.</p>
+      <p className="muted small-note">@bmrschool.org 학교 메일로 가입하고 이메일 인증(또는 구글 로그인)을 마치면 <b>개발자</b>로 자동 승급됩니다. 다른 메일은 <b>일반 사용자</b>로 시작하고, 앱 신청은 관리자가 <b>개발자</b>로 올린 뒤에 할 수 있어요. 같은 메일로 이미 가입했다면 구글로 로그인해도 같은 계정으로 들어갑니다.</p>
     </form>
   );
 }

@@ -137,6 +137,18 @@ export type DevMailRes = {
 };
 export const DEV_REQ_KIND: Record<DevRequest['kind'], string> = { fn_auto_deploy: '서버 함수 자동 배포 켜기' };
 export const DEV_REQ_STATUS: Record<DevRequest['status'], string> = { pending: '대기 중', approved: '승인', rejected: '반려', canceled: '취소' };
+/** 앱 담당자 한 명 (hub-devtools profile_get) — member_role 은 그 이메일의 허브 계정 역할 */
+export type DevOwner = {
+  id: number; name: string; email: string | null; github_username: string | null; role: string;
+  gh_status: GhStatus | null; gh_status_at: string | null; gh_error: string | null; member_role: Role | null;
+};
+/** 앱 정보·카드 설정·담당자 명부 (hub-devtools profile_get — 담당자·관리자) */
+export type DevProfileRes = {
+  app: { id: number; slug: string; name: string; description: string; card_icon: string | null; card_logo_url: string | null; card_color: string | null };
+  owners: DevOwner[];
+  me: { admin: boolean; email: string };
+  limits: { name_max: number; description_max: number; icon_max: number; owner_max: number; owner_role_max: number };
+};
 
 // ---------- 운영 현황 (hub-devtools ops_overview, 개발자·관리자) ----------
 export type OpsMail = { sent: number; error: number; denied: number };

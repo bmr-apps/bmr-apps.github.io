@@ -1,5 +1,6 @@
 // hub-provision — 관리자가 허브에서 '승인'을 누르면 새 앱 개발 환경을 바로 만들고, 담당자 GitHub 권한을 맞춘다.
-// 호출: POST { action, ... }  Authorization: Bearer <허브 로그인 토큰>  — 모든 동작은 '관리자'만 (DB 의 역할로 확인)
+// 호출: POST { action, ... }  Authorization: Bearer <허브 로그인 토큰>  — 승인·앱 만들기·담당자 변경은 '관리자'만 (DB 의 역할로 확인)
+//   auto_approve  { request_id }                    개발자(staff) 본인이 낸 '학생 개인정보 없음' 신청을 관리자 승인 없이 바로 승인 + 만들기
 //   approve       { request_id, note?, app_name? }  신청 승인 + 바로 만들기 시작
 //   run           { request_id }                    이어서 만들기 / 실패한 단계부터 다시 시도
 //   update_slug   { request_id, slug, app_name? }   멈춘 승인 건의 주소(slug)를 바꾼 뒤 이어서 만들 준비 (아직 자원이 안 만들어진 경우만)
@@ -79,12 +80,12 @@ async function rateLimit(req: Request, u: Me | null, action: string) {
   const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown';
   const [c] = await db`select
       count(*) filter (where ip = ${ip}) as by_ip,
-      count(*) filter (where action = 'approve') as approves,
+      count(*) filter (where action in ('approve', 'auto_approve')) as approves,
       count(*) filter (where user_id = ${u?.id ?? null}::uuid and action = 'run') as runs,
       count(*) filter (where user_id = ${u?.id ?? null}::uuid and action like '%_owner') as owners
     from bmr_admin.provision_attempts where at > now() - interval '1 hour'`;
   if (Number(c.by_ip) >= LIMIT.perIpHour) throw new HttpError(429, '요청이 너무 많습니다. 한 시간 뒤 다시 시도하세요.');
-  if (action === 'approve' && Number(c.approves) >= LIMIT.approvePerHour) throw new HttpError(429, `새 앱은 한 시간에 ${LIMIT.approvePerHour}개까지만 만들 수 있습니다. 잠시 뒤 다시 시도하세요.`);
+  if ((action === 'approve' || action === 'auto_approve') && Number(c.approves) >= LIMIT.approvePerHour) throw new HttpError(429, `새 앱은 한 시간에 ${LIMIT.approvePerHour}개까지만 만들 수 있습니다. 잠시 뒤 다시 시도하세요.`);
   if (action === 'run' && Number(c.runs) >= LIMIT.runPerUserHour) throw new HttpError(429, '다시 시도를 너무 많이 했습니다. 잠시 뒤 다시 시도하세요.');
   if (action.endsWith('_owner') && Number(c.owners) >= LIMIT.ownerPerUserHour) throw new HttpError(429, '담당자 변경을 너무 많이 했습니다. 잠시 뒤 다시 시도하세요.');
   await db`insert into bmr_admin.provision_attempts (user_id, ip, action) values (${u?.id ?? null}, ${ip}, ${action.slice(0, 40)})`;
@@ -113,6 +114,44 @@ async function dbSecret(req: Request, b: Record<string, unknown>): Promise<Respo
   return json(req, 200, r);
 }
 
+/** 내부용(action='owner_github'): hub-devtools 가 담당자를 추가·변경한 직후 GitHub 저장소 초대/권한 회수를 맞춘다.
+ *  · mode='sync' { owner_id } → 그 담당자에게 저장소 쓰기 권한 초대·확인 (app_owners.gh_status 갱신)
+ *  · mode='revoke' { app_id, github_username, except_owner? } → 같은 앱의 다른 담당자가 같은 아이디를 쓰지 않으면 권한 회수
+ *  · 서버 키로만 부를 수 있다. GitHub 토큰은 이 함수만 쥔다. */
+async function ownerGithub(req: Request, b: Record<string, unknown>): Promise<Response> {
+  const tok = /^Bearer\s+(.+)$/i.exec(req.headers.get('Authorization') ?? '')?.[1] ?? '';
+  if (!(await isServiceCaller(tok))) return json(req, 403, { ok: false, error: '권한이 없습니다.' });
+  const mode = String(b.mode ?? 'sync');
+  try {
+    if (mode === 'sync') {
+      const ownerId = Number(b.owner_id);
+      if (!Number.isSafeInteger(ownerId) || ownerId <= 0) return json(req, 400, { ok: false, error: '담당자를 확인해 주세요.' });
+      const [o] = await db`select o.id, o.name, o.github_username, a.slug from public.app_owners o join public.apps a on a.id = o.app_id where o.id = ${ownerId}`;
+      if (!o) return json(req, 404, { ok: false, error: '담당자를 찾을 수 없습니다.' });
+      const st = o.github_username ? await syncOwnerRow(ownerId) : null;
+      await audit(null, 'owner:gh_sync', String(o.slug), st?.status === 'failed' ? 'error' : 'ok', `${String(o.name)}${o.github_username ? ' @' + String(o.github_username) : ''} · ${st ? `${st.status} ${st.error ?? st.detail ?? ''}` : 'GitHub 아이디 없음'}`);
+      return json(req, 200, { ok: true, github: st });
+    }
+    if (mode === 'revoke') {
+      const appId = Number(b.app_id);
+      const user = String(b.github_username ?? '').trim().replace(/^@/, '');
+      if (!Number.isSafeInteger(appId) || appId <= 0 || !GH_RE.test(user)) return json(req, 400, { ok: false, error: '앱·GitHub 아이디를 확인해 주세요.' });
+      const [a] = await db`select slug from public.apps where id = ${appId}`;
+      if (!a) return json(req, 404, { ok: false, error: '앱을 찾을 수 없습니다.' });
+      const except = Number(b.except_owner ?? 0) || 0;
+      const revoked = await maybeRevoke(appId, String(a.slug), user, except);
+      await audit(null, 'owner:gh_revoke', String(a.slug), 'ok', `@${user} · ${revoked}`);
+      return json(req, 200, { ok: true, revoked });
+    }
+    return json(req, 400, { ok: false, error: '알 수 없는 요청입니다.' });
+  } catch (e) {
+    if (e instanceof HttpError) return json(req, e.status, { ok: false, error: e.message });
+    const msg = String((e as Error)?.message ?? e).slice(0, 200);
+    console.error('hub-provision ownerGithub', mode, msg);
+    return json(req, 500, { ok: false, error: '서버 오류가 났습니다.' });
+  }
+}
+
 // ---------- 공통 ----------
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const render = (t: string, vars: Record<string, string>) => t.replace(/\{\{([A-Z_]+)\}\}/g, (m, k) => (k in vars ? vars[k] : m));
@@ -130,7 +169,7 @@ async function slugProblem(slug: string): Promise<string | null> {
 }
 type Req = {
   id: number; slug: string; app_name: string; purpose: string; data_handled: string; has_student_pii: boolean; github_username: string;
-  requester_name: string; requester_email: string | null; status: string; app_id: number | null;
+  requester_name: string; requester_email: string | null; status: string; app_id: number | null; requested_by: string;
   provision_status: string | null; provision_steps: Record<string, unknown>; provision_attempts: number; provision_lease_until: string | null;
 };
 async function getReq(id: unknown): Promise<Req> {
@@ -376,8 +415,9 @@ async function runStep(c: Ctx, step: string): Promise<boolean> {
           if (Number(ex.id) !== Number(c.r.app_id)) throw new HttpError(409, `허브에 같은 주소의 앱이 이미 있어 멈췄습니다`);
           appId = Number(ex.id);
         } else {
-          const [a] = await t`insert into public.apps (slug, name, description, url, repo_url, supabase_ref, status, note)
-            values (${n.slug}, ${c.name}, ${c.r.purpose.slice(0, 1000)}, ${n.url}, ${n.repoUrl}, ${REF}, 'preparing', ${note}) returning id`;
+          // 새 앱은 서버 함수 자동 배포(fn_auto_deploy)를 기본으로 켜고 만든다 (관리자가 앱 화면에서 끌 수 있음)
+          const [a] = await t`insert into public.apps (slug, name, description, url, repo_url, supabase_ref, status, note, fn_auto_deploy)
+            values (${n.slug}, ${c.name}, ${c.r.purpose.slice(0, 1000)}, ${n.url}, ${n.repoUrl}, ${REF}, 'preparing', ${note}, true) returning id`;
           appId = Number(a.id);
           await t`update public.app_requests set app_id = ${appId} where id = ${c.r.id}`;
           c.r.app_id = appId;
@@ -591,13 +631,44 @@ Deno.serve(async (req) => {
     action = String(b.action ?? '').slice(0, 40);
     // 내부 호출(허브의 다른 함수 → 이 함수): 서버 키로만. 허브 로그인 사용자용 동작이 아니다.
     if (action === 'dbsecret') return await dbSecret(req, b);
+    if (action === 'owner_github') return await ownerGithub(req, b);
     u = await me(req).catch(async (e) => { await rateLimit(req, null, action || '?'); throw e; });
     if (u.role !== 'admin') {
-      await rateLimit(req, u, 'denied');
-      await audit(u, action || '?', String(b.request_id ?? b.app_id ?? b.owner_id ?? ''), 'denied', `역할 ${u.role || '없음'}`);
-      throw new HttpError(403, u.role === 'disabled' ? '사용이 중지된 계정입니다.' : '관리자만 승인·앱 만들기·담당자 변경을 할 수 있습니다.');
+      // 개발자(staff)가 스스로 낸 '학생 개인정보 없음' 신청만 자동 승인·이어서 만들기 허용 (본인 신청인지는 아래 각 동작에서 다시 확인)
+      const selfService = u.role === 'staff' && (action === 'auto_approve' || action === 'run');
+      if (!selfService) {
+        await rateLimit(req, u, 'denied');
+        await audit(u, action || '?', String(b.request_id ?? b.app_id ?? b.owner_id ?? ''), 'denied', `역할 ${u.role || '없음'}`);
+        throw new HttpError(403, u.role === 'disabled' ? '사용이 중지된 계정입니다.' : '관리자만 승인·앱 만들기·담당자 변경을 할 수 있습니다.');
+      }
     }
     await rateLimit(req, u, action || '?');
+
+    // 개발자(staff)가 학생 개인정보를 다루지 않는 앱을 신청하면 관리자 승인 없이 바로 승인·생성한다.
+    //  · 본인 신청(requested_by = u.id)이고 has_student_pii = false 이며 아직 pending 인 경우만.
+    //  · 그 밖(학생 개인정보 있음·남의 신청)은 관리자 검토 대기로 남는다.
+    if (action === 'auto_approve') {
+      const r0 = await getReq(b.request_id);
+      if (r0.requested_by !== u.id) throw new HttpError(403, '본인이 신청한 앱만 자동 승인할 수 있습니다.');
+      if (r0.has_student_pii) throw new HttpError(403, '학생 개인정보를 다루는 앱은 관리자가 검토한 뒤 승인합니다.');
+      if (r0.status !== 'pending') throw new HttpError(409, '대기 중인 신청이 아닙니다.');
+      const name = r0.app_name.trim();
+      if (!NAME_RE.test(name)) throw new HttpError(400, '앱 이름은 40자 이내로, 따옴표·꺾쇠·중괄호 없이 적어 주세요.');
+      const rp = reservedProblem(r0.slug); if (rp) throw new HttpError(400, rp);
+      const p = await slugProblem(r0.slug); if (p) throw new HttpError(400, p);
+      if (!GH_RE.test(r0.github_username)) throw new HttpError(400, '신청서의 GitHub 아이디 형식이 올바르지 않습니다.');
+      const n = names(r0.slug); const tk = await tokens();
+      const col = await collisions(n, new Mgmt(n, tk.mgmt), new GitHub(n.slug, tk.gh), new Store(n, SB_URL, SERVICE), null);
+      if (col.length) { await audit(u, 'auto_approve', n.slug, 'error', col.join(' · ')); throw new HttpError(409, `자동 승인하지 않았습니다 — 이미 있는 자원과 겹칩니다: ${col.join(' · ')}`); }
+      const note = '자동 승인 (학생 개인정보 없음) · 신청자 본인';
+      const [upd] = await db`update public.app_requests set status = 'approved', app_name = ${name}, review_note = ${note}, reviewed_by = ${u.id}, reviewed_at = now(),
+          provision_status = 'running', provision_steps = '{"check":"done"}'::jsonb, provision_error = null, provision_started_at = now(), provision_finished_at = null
+        where id = ${r0.id} and status = 'pending' returning id`;
+      if (!upd) throw new HttpError(409, '대기 중인 신청이 아닙니다.');
+      await audit(u, 'auto_approve', n.slug, 'ok', `신청 #${r0.id} ${name} · 학생 개인정보 없음 → 자동 승인`);
+      const res = await provision(await getReq(r0.id), u);
+      return json(req, 200, { ok: true, ...res, request: await getReq(r0.id) });
+    }
 
     if (action === 'approve') {
       const r0 = await getReq(b.request_id);
@@ -622,6 +693,10 @@ Deno.serve(async (req) => {
 
     if (action === 'run') {
       const r = await getReq(b.request_id);
+      if (u.role !== 'admin' && !(r.requested_by === u.id && r.has_student_pii === false)) {
+        await audit(u, 'run', r.slug, 'denied', '본인 신청·학생 개인정보 없음이 아님');
+        throw new HttpError(403, '본인이 신청한 학생 개인정보 없는 앱만 이어서 만들 수 있습니다.');
+      }
       if (r.status !== 'approved') throw new HttpError(409, '승인된 신청만 이어서 만들 수 있습니다.');
       if (r.provision_status === 'done') return json(req, 200, { ok: true, more: false, request: r });
       const res = await provision(r, u);

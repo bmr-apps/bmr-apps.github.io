@@ -199,3 +199,108 @@ export function maskSecrets(s: string): string {
     .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/gi, '$1••••')
     .replace(/[A-Za-z0-9+_=-]{40,}/g, '••••');
 }
+
+// ---------- 앱 정보·카드 꾸미기·담당자 (개발자 셀프서비스 확장) ----------
+// DB 의 apps / app_owners 검사 규칙과 같은 값이어야 한다 (마이그레이션 20261114120000_app_card_style · 20261111100100_schema).
+export const APP_NAME_MAX = 40;
+export const APP_DESC_MAX = 1000;
+export const CARD_ICON_MAX = 32;
+export const CARD_LOGO_URL_MAX = 300;
+export const CARD_COLORS = ['violet', 'blue', 'teal', 'pink', 'amber', 'green', 'navy'] as const;
+export const OWNER_MAX = 10;
+export const OWNER_ROLE_MAX = 30;
+export const OWNER_NAME_MAX = 100;
+export const OWNER_EMAIL_RE = /^[^@\s'"<>]{1,64}@[^@\s'"<>]{1,190}$/;
+export const OWNER_GH_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
+
+/** 앱 이름: 1~40자, 따옴표·꺾쇠·중괄호·$·줄바꿈 불가 (hub-provision NAME_RE 와 같은 금지 문자) */
+export function appNameProblem(name: unknown): string | null {
+  const s = typeof name === 'string' ? name.trim() : '';
+  if (!s) return '앱 이름을 적어 주세요.';
+  if (s.length > APP_NAME_MAX) return `앱 이름은 ${APP_NAME_MAX}자까지 쓸 수 있습니다.`;
+  if (/['"\\<>&`{}\r\n$]/.test(s)) return '앱 이름에 따옴표·꺾쇠·중괄호·$ 같은 기호는 쓸 수 없습니다.';
+  return null;
+}
+
+/** 앱 설명: 1000자까지 (앱 카드와 앱 정보에 보임) */
+export function appDescriptionProblem(desc: unknown): string | null {
+  if (typeof desc !== 'string') return '앱 설명은 글로 적어 주세요.';
+  if (desc.length > APP_DESC_MAX) return `앱 설명은 ${APP_DESC_MAX}자까지 쓸 수 있습니다.`;
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(desc)) return '앱 설명에 쓸 수 없는 문자가 있습니다.';
+  return null;
+}
+
+/** 카드 아이콘(이모지): 비우면 자동. 글자·숫자·기호는 안 됨 (DB check 와 같은 규칙) */
+export function cardIconProblem(icon: unknown): string | null {
+  if (icon === null || icon === undefined) return null;
+  if (typeof icon !== 'string') return '카드 아이콘 형식이 올바르지 않습니다.';
+  const s = icon.trim();
+  if (!s) return null;
+  if (s.length > CARD_ICON_MAX) return `카드 아이콘은 ${CARD_ICON_MAX}자까지입니다.`;
+  if (/[\u0000-\u001f\u007f]|[<>&'"\/\\`@]|[A-Za-z0-9]/.test(s)) return '카드 아이콘은 이모지 하나만 넣을 수 있습니다. (글자·기호 불가)';
+  return null;
+}
+
+/** 카드 색: 비우면 자동(주소 이름으로), 팔레트 이름 또는 #RRGGBB */
+export function cardColorProblem(color: unknown): string | null {
+  if (color === null || color === undefined) return null;
+  if (typeof color !== 'string') return '카드 색 형식이 올바르지 않습니다.';
+  const s = color.trim();
+  if (!s) return null;
+  if ((CARD_COLORS as readonly string[]).includes(s)) return null;
+  if (/^#[0-9A-Fa-f]{6}$/.test(s)) return null;
+  return '카드 색은 정해진 색 이름이나 #RRGGBB 형식이어야 합니다.';
+}
+
+/** 카드 로고 주소: 이 앱의 hub-assets/logos/<slug>/ 아래 공개 주소만 (DB 트리거와 같은 규칙) */
+export function cardLogoUrlProblem(slug: string, url: unknown): string | null {
+  if (url === null || url === undefined) return null;
+  if (typeof url !== 'string') return '로고 주소 형식이 올바르지 않습니다.';
+  const s = url.trim();
+  if (!s) return null;
+  if (s.length < 20 || s.length > CARD_LOGO_URL_MAX) return '로고 주소 형식이 올바르지 않습니다.';
+  if (!SLUG_RE.test(slug)) return '앱 주소 이름이 올바르지 않습니다.';
+  const re = new RegExp(`^https://[a-z0-9]+\\.supabase\\.co/storage/v1/object/public/hub-assets/logos/${slug}/[A-Za-z0-9._-]+$`);
+  if (!re.test(s)) return `로고 주소는 이 앱의 hub-assets/logos/${slug}/ 아래 공개 주소만 쓸 수 있습니다.`;
+  return null;
+}
+
+/** 담당자 메일: 허브 가입 이메일 모양 */
+export function ownerEmailProblem(email: unknown): string | null {
+  const s = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (!s) return '담당자로 넣을 사람의 가입 이메일을 적어 주세요.';
+  if (s.length > 200 || !OWNER_EMAIL_RE.test(s)) return '이메일 형식을 확인해 주세요.';
+  return null;
+}
+
+/** 담당자 역할 이름: 1~30자, 줄바꿈·제어문자 불가 */
+export function ownerRoleProblem(role: unknown): string | null {
+  const s = typeof role === 'string' ? role.trim() : '';
+  if (!s) return null; // 비면 기본값 '담당'
+  if (s.length > OWNER_ROLE_MAX) return `역할은 ${OWNER_ROLE_MAX}자까지 쓸 수 있습니다.`;
+  if (/[\u0000-\u001f\u007f]/.test(s)) return '역할에 쓸 수 없는 문자가 있습니다.';
+  return null;
+}
+
+/** 담당자 이름: 1~100자, 제어문자 불가 */
+export function ownerNameProblem(name: unknown): string | null {
+  const s = typeof name === 'string' ? name.trim() : '';
+  if (!s) return null;
+  if (s.length > OWNER_NAME_MAX) return `이름은 ${OWNER_NAME_MAX}자까지 쓸 수 있습니다.`;
+  if (/[\u0000-\u001f\u007f]/.test(s)) return '이름에 쓸 수 없는 문자가 있습니다.';
+  return null;
+}
+
+/** 담당자 GitHub 아이디: 비워도 됨(저장소 초대는 나중에). 있으면 GitHub 형식만 */
+export function ownerGithubProblem(gh: unknown): string | null {
+  const s = typeof gh === 'string' ? gh.trim().replace(/^@/, '') : '';
+  if (!s) return null;
+  if (!OWNER_GH_RE.test(s)) return 'GitHub 아이디 형식을 확인해 주세요.';
+  return null;
+}
+
+/** 마지막 1명의 담당자는 뺄 수 없다 */
+export function ownerRemoveProblem(ownerCount: number): string | null {
+  if (!Number.isFinite(ownerCount) || ownerCount <= 1) return '마지막 담당자는 뺄 수 없습니다. 다른 담당자를 먼저 추가하세요.';
+  return null;
+}

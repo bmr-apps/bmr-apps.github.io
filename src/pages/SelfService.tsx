@@ -2,7 +2,7 @@
 // 권한은 서버(hub-devtools, DB 함수)가 확인한다. 이 화면은 보여 주기만 한다.
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import type { Ctx } from '../App';
-import { sb, devtools, errMsg, fmtTime, DEV_REQ_KIND, DEV_REQ_STATUS, type DevInfoRes, type DevRequest, type DevMailRes, type DevAiRes, type LogRow } from '../sb';
+import { sb, devtools, errMsg, fmtTime, GH_LABEL, ROLE_LABEL, DEV_REQ_KIND, DEV_REQ_STATUS, type DevInfoRes, type DevRequest, type DevMailRes, type DevAiRes, type DevOwner, type DevProfileRes, type GhStatus, type LogRow } from '../sb';
 
 const kst = (d: Date) => d.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 const logTime = (s: string) => { const d = new Date(/Z|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z'); return isNaN(+d) ? s : kst(d); };
@@ -25,6 +25,7 @@ export function SelfServiceSection({ ctx, appId, onChanged }: { ctx: Ctx; appId:
       <div className="devinfo-head"><h4>🧰 개발자 셀프서비스 <span className="muted" style={{ fontWeight: 500, fontSize: 13 }}>관리자에게 부탁하지 않고 직접</span></h4></div>
       <p className="muted">비밀값·서버 함수·로그를 이 앱 몫만 직접 다룹니다. 모든 변경은 감사 기록에 남습니다 (비밀값은 이름만). 자세한 내용은 <a href="/guide#selfservice">시작 가이드 · 개발자 셀프서비스</a>.</p>
       <AutoDeployRequest ctx={ctx} d={d} reload={async () => { await load(); onChanged?.(); }} />
+      <AppOwners ctx={ctx} d={d} reload={async () => { await load(); onChanged?.(); }} />
       <Secrets ctx={ctx} d={d} reload={load} />
       <Mail ctx={ctx} d={d} />
       <Ai ctx={ctx} d={d} />
@@ -74,6 +75,83 @@ function AutoDeployRequest({ ctx, d, reload }: { ctx: Ctx; d: DevInfoRes; reload
       ) : <p className="muted" style={{ margin: 0 }}>담당 개발자가 요청하면 여기와 '앱 신청' 화면에서 1클릭으로 승인할 수 있습니다.</p>}
       {lr && lr.status === 'rejected' && <p className="muted small">지난 요청 #{lr.id} 은 반려되었습니다{lr.decision_note ? ` (이유: ${lr.decision_note})` : ''}. 다시 요청할 수 있습니다.</p>}
       <p className="muted small" style={{ marginTop: 6 }}>꺼져 있으면 push 해도 서버 함수가 배포되지 않고, 추가 함수도 만들 수 없습니다. 켜고 끄기는 관리자만 합니다.</p>
+      {msg && <p className="ok" role="status">{msg}</p>}{err && <p className="error" role="alert">{err}</p>}
+    </>
+  );
+}
+
+/** 🧑‍💻 담당 개발자 (앱 담당자) — 허브 가입 이메일로 추가·제거, GitHub 저장소 초대·권한 회수.
+ *  서버(hub-devtools)가 담당자·관리자인지 확인하고 처리하며 모든 변경을 감사 기록에 남긴다. 마지막 1명은 뺄 수 없다. */
+function AppOwners({ ctx, d, reload }: { ctx: Ctx; d: DevInfoRes; reload: () => void }) {
+  const [p, setP] = useState<DevProfileRes | null>(null);
+  const [err, setErr] = useState(''); const [msg, setMsg] = useState(''); const [busy, setBusy] = useState('');
+  const [f, setF] = useState({ email: '', name: '', role: '담당', github_username: '' });
+  const load = useCallback(async () => {
+    if (!ctx.session) return;
+    try { setP(await devtools<DevProfileRes>(ctx.session, 'profile_get', { app_id: d.app.id })); }
+    catch (e) { setErr((e as Error).message); }
+  }, [ctx.session, d.app.id]);
+  useEffect(() => { void load(); }, [load]);
+  const ghNote = (g: { status: GhStatus; error?: string; detail?: string } | null | undefined) => (g ? `GitHub: ${GH_LABEL[g.status]}${g.error || g.detail ? ` (${g.error ?? g.detail})` : ''}` : '');
+  const done = () => { reload(); void load(); };
+  const add = async (e: FormEvent) => {
+    e.preventDefault(); if (!ctx.session) return;
+    setBusy('add'); setErr(''); setMsg('');
+    try {
+      const r = await devtools<{ owner_id: number; github?: { status: GhStatus; error?: string; detail?: string } | null; github_from?: string | null; member_role?: string | null }>(ctx.session, 'owner_add', {
+        app_id: d.app.id, email: f.email.trim(), name: f.name.trim() || undefined, role: f.role.trim() || '담당', github_username: f.github_username.trim() || undefined,
+      });
+      const parts = [`${f.email.trim()} 님을 담당자로 넣었습니다.`];
+      if (r.github) parts.push(`${ghNote(r.github)}${r.github_from ? ` · GitHub 아이디 출처: ${r.github_from}` : ''}`);
+      else if (r.member_role && r.member_role !== 'staff' && r.member_role !== 'admin') parts.push('아직 개발자(staff) 승인 전인 계정입니다. 담당자 도구를 쓰려면 관리자에게 개발자 승인을 요청하세요.');
+      else if (!f.github_username.trim()) parts.push('GitHub 아이디를 찾지 못했습니다. 저장소 초대는 GitHub 아이디를 넣어 다시 추가하거나 관리자에게 부탁하세요.');
+      setMsg(parts.join(' · ')); setF({ email: '', name: '', role: '담당', github_username: '' }); done();
+    } catch (er) { setErr((er as Error).message); } finally { setBusy(''); }
+  };
+  const remove = async (o: DevOwner) => {
+    if (!ctx.session) return;
+    if (!confirm(`${o.name} 님을 담당자에서 뺄까요?${o.github_username ? `\nGitHub @${o.github_username} 의 이 저장소 권한도 회수합니다.` : ''}`)) return;
+    setBusy('rm' + o.id); setErr(''); setMsg('');
+    try { const r = await devtools<{ revoked?: string }>(ctx.session, 'owner_remove', { app_id: d.app.id, owner_id: o.id }); setMsg(r.revoked ? `담당자를 뺐습니다. ${r.revoked}` : '담당자를 뺐습니다.'); done(); }
+    catch (er) { setErr((er as Error).message); } finally { setBusy(''); }
+  };
+  const sync = async (o: DevOwner) => {
+    if (!ctx.session) return;
+    setBusy('sy' + o.id); setErr(''); setMsg('');
+    try {
+      const r = await devtools<{ github?: { status: GhStatus; error?: string; detail?: string } | null }>(ctx.session, 'owner_sync', { app_id: d.app.id, owner_id: o.id });
+      setMsg(r.github ? ghNote(r.github) : 'GitHub 아이디가 없는 담당자입니다.'); done();
+    } catch (er) { setErr((er as Error).message); } finally { setBusy(''); }
+  };
+  const owners = p?.owners ?? [];
+  const max = p?.limits.owner_max ?? 10;
+  return (
+    <>
+      <h5>🧑‍💻 담당 개발자 <span className="muted" style={{ fontWeight: 500 }}>· {owners.length}/{max}명</span></h5>
+      <p className="muted small" style={{ margin: '0 0 6px' }}>허브에 <b>가입한 이메일</b>로 담당자를 넣고 뺍니다. GitHub 아이디가 있으면 이 앱 저장소에 쓰기(push) 권한으로 바로 초대하고, 빼면 권한을 회수합니다. <b>마지막 1명은 뺄 수 없습니다.</b> 모든 변경은 감사 기록에 남습니다.</p>
+      {owners.length === 0 ? <p className="muted small" style={{ margin: 0 }}>등록된 담당자가 없습니다.</p> : (
+        <table className="compact"><thead><tr><th>이름</th><th>역할</th><th>허브 계정</th><th>GitHub</th><th /></tr></thead><tbody>
+          {owners.map((o) => (
+            <tr key={o.id}>
+              <td><b>{o.name}</b><div className="muted small">{o.email ?? '—'}</div></td>
+              <td><span className="badge">{o.role}</span></td>
+              <td>{o.member_role ? <span className={`badge ${o.member_role === 'disabled' ? 'r-rejected' : o.member_role === 'pending' ? 'r-pending' : 'r-approved'}`}>{ROLE_LABEL[o.member_role]}</span> : <span className="muted small">허브 계정 없음</span>}</td>
+              <td>{o.github_username ? <><a href={`https://github.com/${o.github_username}`} target="_blank" rel="noopener noreferrer">@{o.github_username}</a>{o.gh_status && <span className={`gh gh-${o.gh_status}`} title={o.gh_error ?? ''}> · {GH_LABEL[o.gh_status]}</span>}{o.gh_status === 'failed' && o.gh_error && <div className="error-text small">{o.gh_error}</div>}</> : <span className="muted small">없음 (초대 안 됨)</span>}</td>
+              <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                {o.github_username && <button type="button" className="ghost small" disabled={!!busy} onClick={() => sync(o)} title="GitHub 권한 상태를 다시 확인하고, 없으면 초대합니다">{busy === 'sy' + o.id ? '확인 중…' : o.gh_status === 'failed' ? '다시 시도' : '권한 확인'}</button>}
+                <button type="button" className="ghost small" disabled={!!busy} onClick={() => remove(o)}>{busy === 'rm' + o.id ? '빼는 중…' : '빼기'}</button>
+              </td>
+            </tr>
+          ))}
+        </tbody></table>
+      )}
+      <form className="row" onSubmit={add} style={{ gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 8 }}>
+        <input required type="email" aria-label="담당자 가입 이메일" placeholder="허브 가입 이메일 (예: name@bmrschool.org)" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} style={{ flex: '2 1 240px' }} />
+        <input aria-label="담당자 이름" placeholder="이름 (비우면 가입 이름)" value={f.name} maxLength={100} onChange={(e) => setF({ ...f, name: e.target.value })} style={{ flex: '1 1 140px' }} />
+        <input aria-label="담당자 역할" placeholder="역할 (기본 담당)" value={f.role} maxLength={30} onChange={(e) => setF({ ...f, role: e.target.value })} style={{ flex: '1 1 110px' }} />
+        <input aria-label="담당자 GitHub 아이디" placeholder="GitHub 아이디 (선택)" value={f.github_username} onChange={(e) => setF({ ...f, github_username: e.target.value.trim() })} style={{ flex: '1 1 150px' }} />
+        <button disabled={!!busy || !f.email.trim()}>{busy === 'add' ? '넣는 중…' : '+ 담당자 넣기'}</button>
+      </form>
       {msg && <p className="ok" role="status">{msg}</p>}{err && <p className="error" role="alert">{err}</p>}
     </>
   );

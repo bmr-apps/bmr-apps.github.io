@@ -125,7 +125,7 @@ export function AppsPage({ ctx }: { ctx: Ctx }) {
             {cur.supabase_ref && <><dt>Supabase</dt><dd><code>{cur.supabase_ref}</code></dd></>}
             {cur.note && <><dt>메모</dt><dd>{cur.note}</dd></>}
           </dl>
-          {(ctx.isAdmin || mineIds.has(cur.id)) && <CardStyleSection app={cur} onSaved={load} />}
+          {(ctx.isAdmin || mineIds.has(cur.id)) && <CardStyleSection app={cur} ctx={ctx} onSaved={load} />}
           {ctx.isAdmin && <FnAutoDeploy app={cur} reload={load} />}
           <Owners app={cur} owners={owners.filter((o) => o.app_id === cur.id)} ctx={ctx} reload={load} />
           <DevInfoSection ctx={ctx} appId={cur.id} />

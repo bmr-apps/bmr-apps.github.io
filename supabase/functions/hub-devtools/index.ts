@@ -13,6 +13,11 @@
 //   ops_overview    (개발자·관리자) 운영 현황: 앱별 24시간 메일·AI 사용량, 최근 오류 20건,
 //                   활성 앱 기본 함수 /health 를 2.5초 안에 병렬로 확인(살아 있음·응답 시간·mail_ready·ai_hub).
 //                   관리자는 모든 앱, 개발자는 담당 앱(앱 담당자 명부 app_owners 의 메일 = 로그인 메일)만.
+//   profile_get     이 앱의 이름·설명·카드 설정과 담당자 명부 (담당자·관리자)
+//   profile_update  { name?, description?, card_icon?, card_color?, card_logo_url? } 앱 이름·설명·카드 꾸미기 직접 수정
+//   owner_add       { email, name?, role?, github_username? } 허브 가입 이메일로 담당자 추가 (+ GitHub 저장소 초대)
+//   owner_remove    { owner_id } 담당자 빼기 (마지막 1명은 못 뺌) + GitHub 권한 회수
+//   owner_sync      { owner_id } 담당자 GitHub 권한 다시 확인·초대
 // 누가: 그 앱 담당 개발자(개발자 승인 + 허브 메일 = 담당자 메일) 또는 관리자. 서버에서 확인한다.
 // 기록: 비밀값 넣기·지우기, 함수 지우기는 public.audit_log 에 이름만 남긴다 (값은 남기지 않음).
 // 관리 토큰(BMR_MGMT_TOKEN)은 hub-provision 과 같은 암호문 비밀값이고, 푸는 열쇠는 배포본(_key.ts)에만 있다.
@@ -24,6 +29,9 @@ import {
   mailSecretOf, mailAddressOf, MAIL_LIMITS, mailState,
   aiSecretOf, AI_DEFAULTS, AI_STARTER_MODELS, AI_PROVIDERS, AI_PROVIDER_LABEL, aiState, aiLimitOf,
   parseAiModelSpec, normalizeAiModelList, effectiveAiModels, type AiProvider,
+  APP_NAME_MAX, APP_DESC_MAX, CARD_ICON_MAX, OWNER_MAX, OWNER_ROLE_MAX, OWNER_NAME_MAX,
+  appNameProblem, appDescriptionProblem, cardIconProblem, cardColorProblem, cardLogoUrlProblem,
+  ownerEmailProblem, ownerRoleProblem, ownerNameProblem, ownerGithubProblem, ownerRemoveProblem,
 } from './rules.ts';
 import {
   OPS_CACHE_MAX_KEYS, OPS_CACHE_MS, OPS_ERROR_ROWS, OPS_PROBE_MAX_APPS, OPS_PROBE_TIMEOUT_MS, OPS_WINDOW_HOURS,
@@ -35,6 +43,7 @@ const REF = 'psupfmarnyxontorftio';
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 if (new URL(SB_URL).hostname.split('.')[0] !== REF) throw new Error('hub-devtools: 다른 프로젝트에서는 실행하지 않습니다');
 const ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
+const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const HUB = 'https://apps.bmrschool.net';
 const ORIGINS = [HUB, 'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4173', 'http://127.0.0.1:4173'];
 const LIMIT = { perUserHour: 150, perIpHour: 300, logsPerUserHour: 30, secretWritesPerAppHour: 30, mailIssuePerAppHour: 6, aiIssuePerAppHour: 6 };
@@ -106,12 +115,12 @@ async function me(req: Request): Promise<Me> {
   if (role === 'disabled') throw new HttpError(403, '사용이 중지된 계정입니다. 관리자에게 문의하세요.');
   return { id: u.id, email: String(u.email ?? '').toLowerCase(), name: p?.name || u.email, admin: role === 'admin', staff: role === 'staff' || role === 'admin' };
 }
-type App = { id: number; slug: string; name: string; fn_auto_deploy: boolean; is_owner: boolean };
+type App = { id: number; slug: string; name: string; description: string; card_icon: string | null; card_logo_url: string | null; card_color: string | null; fn_auto_deploy: boolean; is_owner: boolean };
 /** 이 앱(v2)의 담당 개발자이거나 관리자일 때만 앱을 돌려준다 */
 async function appFor(u: Me, appId: number): Promise<App> {
   if (!Number.isInteger(appId) || appId <= 0) throw new HttpError(400, '앱을 골라 주세요.');
   const [a] = await db`
-    select a.id, a.slug, a.name, a.fn_auto_deploy,
+    select a.id, a.slug, a.name, a.description, a.card_icon, a.card_logo_url, a.card_color, a.fn_auto_deploy,
       exists (select 1 from public.app_owners o where o.app_id = a.id and lower(o.email) = ${u.email}) as is_owner
     from public.apps a
     join pg_namespace n on n.nspname = replace(a.slug, '-', '_') and obj_description(n.oid, 'pg_namespace') = 'bmr-app:' || a.slug || ':v2'
@@ -119,6 +128,27 @@ async function appFor(u: Me, appId: number): Promise<App> {
   if (!a || !SLUG_RE.test(String(a.slug))) throw new HttpError(404, 'BMR APPS 개발 환경(v2) 앱이 아닙니다.');
   if (!u.admin && !(u.staff && a.is_owner)) throw new HttpError(403, '이 앱의 담당 개발자만 쓸 수 있습니다. (허브 계정 메일이 담당자 메일과 같아야 합니다)');
   return a as unknown as App;
+}
+
+/** GitHub 권한 결과 — hub-provision 이 돌려주는 모양 */
+type GhResult = { status: 'invited' | 'active' | 'failed' | 'no_repo'; error?: string; detail?: string } | null;
+const ghText = (g: GhResult): string => (g ? `${g.status}${g.error ? ' ' + g.error : g.detail ? ' ' + g.detail : ''}` : '');
+
+/** hub-provision 의 내부 동작(owner_github)을 서버 키로 부탁한다 — GitHub 토큰은 hub-provision 만 쥔다 */
+async function hubProvisionInternal(payload: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (!SERVICE) return { ok: false, error: '서버 설정(SUPABASE_SERVICE_ROLE_KEY)이 없습니다.' };
+  try {
+    const r = await fetch(`${SB_URL}/functions/v1/hub-provision`, {
+      method: 'POST', headers: { Authorization: `Bearer ${SERVICE}`, 'Content-Type': 'application/json', 'x-client-info': 'hub-devtools' },
+      body: JSON.stringify(payload), signal: AbortSignal.timeout(12_000),
+    });
+    const t = await r.text();
+    let j: Record<string, unknown> | null = null; try { j = t ? JSON.parse(t) : null; } catch { /* 아래에서 상태로 알린다 */ }
+    if (r.ok && j?.ok) return j;
+    return { ok: false, error: String(j?.error || `HTTP ${r.status}`).slice(0, 200) };
+  } catch (e) {
+    return { ok: false, error: (e as Error)?.name === 'TimeoutError' ? '시간 초과' : '연결 실패' };
+  }
 }
 async function rateLimit(req: Request, u: Me | null, action: string) {
   const ip = (req.headers.get('x-forwarded-for') ?? '').split(',')[0].trim() || 'unknown';
@@ -307,6 +337,117 @@ Deno.serve(async (req) => {
     const a = await appFor(u, Number(b.app_id));
     const allSlugs = (await db`select slug from public.apps`).map((x) => String(x.slug));
     const sb = mgmtFor(a.slug, allSlugs);
+
+    // ---------- 앱 정보·카드 꾸미기·담당자 (담당 개발자 또는 관리자 — appFor 에서 이미 확인) ----------
+    if (action === 'profile_get') {
+      const owners = await db`select o.id, o.name, o.email, o.github_username, o.role, o.gh_status, o.gh_status_at, o.gh_error,
+          (select p.role from public.profiles p where lower(p.email) = lower(o.email) order by p.created_at limit 1) as member_role
+        from public.app_owners o where o.app_id = ${a.id} order by o.id`;
+      return json(req, 200, {
+        app: { id: a.id, slug: a.slug, name: a.name, description: a.description ?? '', card_icon: a.card_icon ?? null, card_logo_url: a.card_logo_url ?? null, card_color: a.card_color ?? null },
+        owners: owners.map((o) => ({
+          id: Number(o.id), name: String(o.name ?? ''), email: o.email ?? null, github_username: o.github_username ?? null, role: String(o.role ?? ''),
+          gh_status: o.gh_status ?? null, gh_status_at: o.gh_status_at ?? null, gh_error: o.gh_error ?? null, member_role: o.member_role ?? null,
+        })),
+        me: { admin: u.admin, email: u.email },
+        limits: { name_max: APP_NAME_MAX, description_max: APP_DESC_MAX, icon_max: CARD_ICON_MAX, owner_max: OWNER_MAX, owner_role_max: OWNER_ROLE_MAX },
+      });
+    }
+
+    if (action === 'profile_update') {
+      const name = b.name === undefined ? a.name : String(b.name).trim();
+      const description = b.description === undefined ? (a.description ?? '') : String(b.description);
+      const pick = (v: unknown, cur: string | null): string | null => (v === undefined ? cur : v === null || String(v).trim() === '' ? null : String(v).trim());
+      const card_icon = pick(b.card_icon, a.card_icon ?? null);
+      const card_color = pick(b.card_color, a.card_color ?? null);
+      const card_logo_url = pick(b.card_logo_url, a.card_logo_url ?? null);
+      const changes: string[] = [];
+      if (name !== a.name) { const why = appNameProblem(name); if (why) return json(req, 400, { error: why }); changes.push(`이름 「${a.name}」 → 「${name}」`); }
+      if (description !== (a.description ?? '')) { const why = appDescriptionProblem(description); if (why) return json(req, 400, { error: why }); changes.push(`설명 ${description.trim() ? '변경' : '비움'}`); }
+      if (card_icon !== (a.card_icon ?? null)) { const why = cardIconProblem(card_icon); if (why) return json(req, 400, { error: why }); changes.push(`카드 아이콘 ${card_icon ?? '자동'}`); }
+      if (card_color !== (a.card_color ?? null)) { const why = cardColorProblem(card_color); if (why) return json(req, 400, { error: why }); changes.push(`카드 색 ${card_color ?? '자동'}`); }
+      if (card_logo_url !== (a.card_logo_url ?? null)) { const why = cardLogoUrlProblem(a.slug, card_logo_url); if (why) return json(req, 400, { error: why }); changes.push(`카드 로고 ${card_logo_url ? '변경' : '지움'}`); }
+      if (!changes.length) return json(req, 200, { ok: true, changed: 0, app: { name, description, card_icon, card_color, card_logo_url } });
+      await db`update public.apps set name = ${name}, description = ${description}, card_icon = ${card_icon}, card_color = ${card_color}, card_logo_url = ${card_logo_url} where id = ${a.id}`;
+      await audit(u, a.slug, 'app:profile', 'ok', changes.join(' · '));
+      return json(req, 200, { ok: true, changed: changes.length, app: { name, description, card_icon, card_color, card_logo_url } });
+    }
+
+    if (action === 'owner_add') {
+      const email = String(b.email ?? '').trim().toLowerCase();
+      const why = ownerEmailProblem(email);
+      if (why) return json(req, 400, { error: why });
+      // 허브에 가입한 계정(profiles.email)만 담당자로 넣는다
+      const [m] = await db`select id, email, name, role from public.profiles where lower(email) = ${email} order by created_at limit 1`;
+      if (!m) return json(req, 404, { error: '허브에 가입한 이메일이 아닙니다. 그 사람이 먼저 BMR APPS 에 가입한 뒤에 담당자로 넣을 수 있습니다.' });
+      if (m.role === 'disabled') return json(req, 409, { error: '사용이 중지된 계정은 담당자로 넣을 수 없습니다.' });
+      const [{ n: cnt }] = await db`select count(*)::int as n from public.app_owners where app_id = ${a.id}`;
+      if (Number(cnt) >= OWNER_MAX) return json(req, 409, { error: `담당자는 앱마다 ${OWNER_MAX}명까지 넣을 수 있습니다.` });
+      const [dup] = await db`select id from public.app_owners where app_id = ${a.id} and lower(coalesce(email, '')) = ${email} limit 1`;
+      if (dup) return json(req, 409, { error: '이미 이 앱의 담당자로 등록된 이메일입니다.' });
+      const role = String(b.role ?? '').trim() || '담당';
+      const rwhy = ownerRoleProblem(role); if (rwhy) return json(req, 400, { error: rwhy });
+      const nameIn = String(b.name ?? '').trim();
+      const nwhy = ownerNameProblem(nameIn); if (nwhy) return json(req, 400, { error: nwhy });
+      const name = (nameIn || String(m.name ?? '').trim() || email).slice(0, OWNER_NAME_MAX);
+      let gh = String(b.github_username ?? '').trim().replace(/^@/, '') || null;
+      const gwhy = ownerGithubProblem(gh); if (gwhy) return json(req, 400, { error: gwhy });
+      // GitHub 아이디를 안 적었으면 허브 기록에서 찾아본다 (이 사람이 낸 앱 신청 · 다른 앱 담당자 기록)
+      let ghFrom = gh ? '입력' : '';
+      if (!gh) {
+        const [r1] = await db`select github_username from public.app_requests where lower(coalesce(requester_email, '')) = ${email} and github_username ~ '^[A-Za-z0-9][A-Za-z0-9-]{0,38}$' order by created_at desc limit 1`;
+        if (r1?.github_username) { gh = String(r1.github_username); ghFrom = '허브 앱 신청 기록'; }
+        else {
+          const [r2] = await db`select github_username from public.app_owners where lower(coalesce(email, '')) = ${email} and github_username is not null order by id desc limit 1`;
+          if (r2?.github_username) { gh = String(r2.github_username); ghFrom = '다른 앱 담당자 기록'; }
+        }
+      }
+      const [row] = await db`insert into public.app_owners (app_id, name, email, github_username, role) values (${a.id}, ${name}, ${email}, ${gh}, ${role}) returning id`;
+      const ownerId = Number(row.id);
+      let github: GhResult = null;
+      if (gh) {
+        const r = await hubProvisionInternal({ action: 'owner_github', mode: 'sync', owner_id: ownerId });
+        github = r.ok ? ((r.github as GhResult) ?? null) : { status: 'failed', error: String(r.error ?? '') };
+      }
+      await audit(u, a.slug, 'owner:add', github?.status === 'failed' ? 'error' : 'ok',
+        `${name} <${email}> · ${role}${gh ? ` · @${gh}${ghFrom ? ` (${ghFrom})` : ''}` : ' · GitHub 아이디 없음'}${github ? ` · GitHub ${ghText(github)}` : ''}`.slice(0, 1900));
+      return json(req, 200, { ok: true, owner_id: ownerId, github, github_from: ghFrom || null, member_role: m.role });
+    }
+
+    if (action === 'owner_remove') {
+      const ownerId = Number(b.owner_id);
+      if (!Number.isSafeInteger(ownerId) || ownerId <= 0) return json(req, 400, { error: '담당자를 확인해 주세요.' });
+      const [o] = await db`select id, app_id, name, email, github_username from public.app_owners where id = ${ownerId} and app_id = ${a.id}`;
+      if (!o) return json(req, 404, { error: '이 앱의 담당자가 아닙니다.' });
+      const [{ n }] = await db`select count(*)::int as n from public.app_owners where app_id = ${a.id}`;
+      const why = ownerRemoveProblem(Number(n));
+      if (why) return json(req, 409, { error: why });
+      await db`delete from public.app_owners where id = ${ownerId}`;
+      let revoked = '';
+      if (o.github_username) {
+        const [other] = await db`select id from public.app_owners where app_id = ${a.id} and lower(coalesce(github_username, '')) = lower(${String(o.github_username)}) limit 1`;
+        if (other) revoked = '같은 GitHub 아이디의 다른 담당자가 있어 권한을 그대로 둠';
+        else {
+          const r = await hubProvisionInternal({ action: 'owner_github', mode: 'revoke', app_id: a.id, github_username: String(o.github_username), except_owner: ownerId });
+          revoked = r.ok ? String(r.revoked ?? '') : `GitHub 권한 회수 실패: ${String(r.error ?? '')} — 관리자에게 부탁하세요`;
+        }
+      }
+      await audit(u, a.slug, 'owner:remove', 'ok', `${String(o.name)}${o.email ? ' <' + String(o.email) + '>' : ''}${o.github_username ? ' @' + String(o.github_username) : ''}${revoked ? ' · ' + revoked : ''}`.slice(0, 1900));
+      return json(req, 200, { ok: true, revoked });
+    }
+
+    if (action === 'owner_sync') {
+      const ownerId = Number(b.owner_id);
+      if (!Number.isSafeInteger(ownerId) || ownerId <= 0) return json(req, 400, { error: '담당자를 확인해 주세요.' });
+      const [o] = await db`select id, name, email, github_username from public.app_owners where id = ${ownerId} and app_id = ${a.id}`;
+      if (!o) return json(req, 404, { error: '이 앱의 담당자가 아닙니다.' });
+      if (!o.github_username) return json(req, 400, { error: 'GitHub 아이디가 없는 담당자입니다. (GitHub 초대는 담당자 추가 때 아이디를 넣어 주세요)' });
+      const r = await hubProvisionInternal({ action: 'owner_github', mode: 'sync', owner_id: ownerId });
+      const github: GhResult = r.ok ? ((r.github as GhResult) ?? null) : { status: 'failed', error: String(r.error ?? '') };
+      await audit(u, a.slug, 'owner:sync', github?.status === 'failed' ? 'error' : 'ok',
+        `${String(o.name)} @${String(o.github_username)} · ${ghText(github)}`.slice(0, 1900));
+      return json(req, 200, { ok: true, github });
+    }
 
     if (action === 'info') {
       const [secrets, fns] = await Promise.all([appSecrets(sb, a.slug), appFns(sb, a.slug, allSlugs)]);
