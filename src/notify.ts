@@ -176,7 +176,8 @@ export function useBadge(session: Session | null, chatMessages: number) {
     const f = () => { void load(); };
     addEventListener('bmr-notify-updated', f);
     const ch = sb.channel('bmr-notify-badge')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notification_log' }, f)
+      // 새 알림(INSERT)·읽음(UPDATE)·삭제(DELETE) 모두 배지 숫자에 바로 반영한다
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notification_log' }, f)
       .subscribe();
     return () => { live = false; clearInterval(i); removeEventListener('bmr-notify-updated', f); sb.removeChannel(ch); };
   }, [session]);

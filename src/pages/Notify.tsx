@@ -21,7 +21,16 @@ const when = (iso: string) => {
   return new Date(iso).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' });
 };
 
-/** 알림함 (알림 표를 읽는다 — RLS 로 내 것만 온다). 새 알림은 실시간 + 60초마다 한 번 더 확인 */
+// 알림함 동작 실패 안내 (DB 마이그레이션 전에도 '모두 읽음'으로 배지를 지울 수 있게 친절하게)
+const DELETE_NEEDS_MIGRATION = "알림 삭제 기능은 DB 마이그레이션 적용 후 사용할 수 있습니다. 우선 '모두 읽음'으로 배지를 지워 주세요.";
+const READ_FAIL = '알림을 읽음으로 표시하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
+const DELETE_FAIL = '알림을 삭제하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
+const missingTable = (message: string) => /does not exist|schema cache/i.test(message);
+const denied = (e: { code?: string | null; message?: string } | null) =>
+  !!e && (e.code === '42501' || /permission denied|row-level security|insufficient privilege/i.test(e.message ?? ''));
+const READY_ERR = '알림 기능이 아직 준비되지 않았습니다(마이그레이션). 관리자에게 알려 주세요.';
+
+/** 알림함 (알림 표를 읽는다 — RLS 로 내 것만 온다). 새 알림·읽음·삭제는 실시간 + 60초마다 한 번 더 확인 */
 export function useInbox(session: Session | null, limit = 20) {
   const [items, setItems] = useState<NotiItem[] | null>(null);
   const [unread, setUnread] = useState(0);
@@ -34,7 +43,7 @@ export function useInbox(session: Session | null, limit = 20) {
       sb.from('notification_log').select('id', { count: 'exact', head: true }).is('read_at', null),
     ]);
     if (list.error) {
-      setErr(/does not exist|schema cache/i.test(list.error.message) ? '알림 기능이 아직 준비되지 않았습니다(마이그레이션). 관리자에게 알려 주세요.' : '알림을 불러오지 못했습니다.');
+      setErr(missingTable(list.error.message) ? READY_ERR : '알림을 불러오지 못했습니다.');
       setItems([]);
       setUnread(0);
       return;
@@ -51,28 +60,146 @@ export function useInbox(session: Session | null, limit = 20) {
     run();
     const i = setInterval(run, 60000);
     addEventListener('bmr-notify-updated', run);
+    // 새 알림(INSERT)뿐 아니라 읽음(UPDATE)·삭제(DELETE)도 바로 반영한다
     const ch = sb.channel('bmr-notify-inbox')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notification_log' }, run)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notification_log' }, run)
       .subscribe();
     return () => { live = false; clearInterval(i); removeEventListener('bmr-notify-updated', run); sb.removeChannel(ch); };
   }, [session, load]);
 
-  const markRead = useCallback(async (id: number) => {
-    await sb.from('notification_log').update({ read_at: new Date().toISOString() }).eq('id', id).is('read_at', null);
-    bump();
-  }, []);
-  const markAll = useCallback(async () => {
-    await sb.from('notification_log').update({ read_at: new Date().toISOString() }).is('read_at', null);
-    bump();
-  }, []);
+  /** 하나 읽음 — 성공하면 true, 실패하면 err 에 안내를 남기고 false */
+  const markRead = useCallback(async (id: number): Promise<boolean> => {
+    if (!session) return false;
+    setErr('');
+    const now = new Date().toISOString();
+    const { data, error } = await sb.from('notification_log').update({ read_at: now })
+      .eq('id', id).is('read_at', null).select('id');
+    if (error) { setErr(missingTable(error.message) ? READY_ERR : READ_FAIL); await load(); return false; }
+    setItems((xs) => xs && xs.map((x) => (x.id === id && !x.read_at ? { ...x, read_at: now } : x)));
+    if (data && data.length) { setUnread((n) => Math.max(0, n - 1)); bump(); }
+    else await load();   // 이미 읽었거나 바뀌지 않음 — 서버 값으로 맞춘다
+    return true;
+  }, [session, load]);
 
-  return { items, unread, err, reload: load, markRead, markAll };
+  /** 모두 읽음 — 실패하면 err 에 안내를 남기고 false */
+  const markAll = useCallback(async (): Promise<boolean> => {
+    if (!session) return false;
+    setErr('');
+    const now = new Date().toISOString();
+    const { data, error } = await sb.from('notification_log').update({ read_at: now })
+      .is('read_at', null).select('id');
+    if (error) { setErr(missingTable(error.message) ? READY_ERR : READ_FAIL); await load(); return false; }
+    if (!data || !data.length) {
+      await load();
+      if (unread > 0) { setErr(READ_FAIL); return false; }   // 바뀐 줄이 없는데 안 읽은 알림이 남아 있다
+      return true;
+    }
+    setItems((xs) => xs && xs.map((x) => (x.read_at ? x : { ...x, read_at: now })));
+    setUnread(0);
+    bump();
+    await load();
+    return true;
+  }, [session, load, unread]);
+
+  /** 알림 하나 삭제 — DELETE 권한/RLS 정책이 없으면(마이그레이션 전) 0줄이 지워지거나 42501 로 온다 */
+  const removeOne = useCallback(async (id: number): Promise<boolean> => {
+    if (!session) return false;
+    setErr('');
+    const { data, error } = await sb.from('notification_log').delete().eq('id', id).select('id');
+    if (error) {
+      setErr(denied(error) || missingTable(error.message) ? DELETE_NEEDS_MIGRATION : DELETE_FAIL);
+      await load();
+      return false;
+    }
+    if (!data || !data.length) { setErr(DELETE_NEEDS_MIGRATION); await load(); return false; }
+    bump();
+    await load();
+    return true;
+  }, [session, load]);
+
+  /** 읽은 알림 비우기 — 읽음 표시된 내 알림을 모두 삭제 */
+  const clearRead = useCallback(async (): Promise<boolean> => {
+    if (!session) return false;
+    setErr('');
+    const { data, error } = await sb.from('notification_log').delete().not('read_at', 'is', null).select('id');
+    if (error) {
+      setErr(denied(error) || missingTable(error.message) ? DELETE_NEEDS_MIGRATION : DELETE_FAIL);
+      await load();
+      return false;
+    }
+    // 지울 읽은 알림이 보이는데 한 줄도 지워지지 않았으면 DELETE 정책이 없는 것(마이그레이션 전)
+    if (!data || (!data.length && (items ?? []).some((x) => x.read_at))) { setErr(DELETE_NEEDS_MIGRATION); await load(); return false; }
+    bump();
+    await load();
+    return true;
+  }, [session, load, items]);
+
+  return { items, unread, err, reload: load, markRead, markAll, removeOne, clearRead };
+}
+
+/** /hub/account 상단의 🔔 알림함 — 쌓인 알림 확인 · 개별 읽음 · 모두 읽음 · 개별 삭제 · 읽은 알림 비우기 */
+export function NotifyInbox({ session }: { session: Session }) {
+  const { items, unread, err, markRead, markAll, removeOne, clearRead } = useInbox(session, 50);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState('');
+  const readCount = (items ?? []).filter((n) => n.read_at).length;
+
+  const act = async (what: string, fn: () => Promise<boolean>, done: string) => {
+    setBusy(what); setMsg('');
+    try {
+      const ok = await fn();
+      if (ok) setMsg(done);
+    } finally { setBusy(''); }
+  };
+  const open = async (n: NotiItem) => {
+    if (!n.read_at) await markRead(n.id);
+    go(n.url || '/hub/requests');
+  };
+
+  return (
+    <div className="card" id="알림함">
+      <div className="section-head">
+        <h3>🔔 알림함</h3>
+        {items && <span className="muted small">{unread > 0 ? `안 읽은 알림 ${unread}개` : '모두 읽음'} · 최근 {items.length}개</span>}
+      </div>
+      <p className="muted">쪽지·신청 승인·개발자 승인 같은 소식이 여기에 쌓입니다. 읽음 처리하면 사이드바의 숫자 배지가 줄어들고, 지우면 알림함에서 사라집니다.</p>
+      <div className="row wrap inbox-actions">
+        <button type="button" className="ghost small" disabled={!unread || busy !== ''} onClick={() => { void act('all', markAll, '알림을 모두 읽음으로 표시했습니다.'); }}>모두 읽음</button>
+        <button type="button" className="ghost small" disabled={!readCount || busy !== ''} onClick={() => { void act('clear', clearRead, '읽은 알림을 비웠습니다.'); }}>읽은 알림 비우기</button>
+      </div>
+      {err && <p className="error" role="alert">{err}</p>}
+      {msg && <p className="ok" role="status">{msg}</p>}
+      {!items && !err && <p className="muted">불러오는 중…</p>}
+      {items && !items.length && !err && <p className="muted small">알림이 없습니다. 쪽지를 받거나 신청이 결정되면 여기에 쌓입니다.</p>}
+      {(items?.length ?? 0) > 0 && (
+        <ul className="inbox-list">
+          {items!.map((n) => (
+            <li key={n.id} className={n.read_at ? '' : 'unread'}>
+              <span className="emo" aria-hidden="true">{KIND_ICON[n.kind] ?? '🔔'}</span>
+              <button type="button" className="inbox-main" onClick={() => { void open(n); }}>
+                <b>{n.title}</b>
+                {n.body && <small className="block">{n.body}</small>}
+                <small className="muted">{when(n.created_at)}{n.read_at ? '' : ' · 안 읽음'}</small>
+              </button>
+              <span className="inbox-btns">
+                {!n.read_at && (
+                  <button type="button" className="ghost small" disabled={busy !== ''}
+                    onClick={() => { void act('read' + n.id, () => markRead(n.id), '읽음으로 표시했습니다.'); }}>읽음</button>)}
+                <button type="button" className="ghost small" disabled={busy !== ''} title="알림 삭제"
+                  aria-label={`알림 삭제: ${n.title}`}
+                  onClick={() => { void act('del' + n.id, () => removeOne(n.id), '알림을 삭제했습니다.'); }}>✕</button>
+              </span>
+            </li>))}
+        </ul>)}
+      <p className="muted small">최근 50개까지 보입니다.</p>
+    </div>
+  );
 }
 
 /** 머리글의 🔔 — 최근 알림 몇 줄과 알림 설정으로 가는 길 */
 export function NotificationBell({ session }: { session: Session }) {
   const [open, setOpen] = useState(false);
-  const { items, unread, err, markRead, markAll } = useInbox(session, 20);
+  const { items, unread, err, markRead, markAll, removeOne, clearRead } = useInbox(session, 20);
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -101,6 +228,7 @@ export function NotificationBell({ session }: { session: Session }) {
           <div className="bell-head">
             <b>🔔 알림</b>
             {unread > 0 && <button type="button" className="ghost small" onClick={() => { void markAll(); }}>모두 읽음</button>}
+            {(items ?? []).some((n) => n.read_at) && <button type="button" className="ghost small" onClick={() => { void clearRead(); }}>읽은 알림 비우기</button>}
           </div>
           {err && <p className="error pad" role="alert">{err}</p>}
           {!items && !err && <p className="muted pad">불러오는 중…</p>}
@@ -111,7 +239,7 @@ export function NotificationBell({ session }: { session: Session }) {
             </div>)}
           <ul className="bell-list">
             {(items ?? []).map((n) => (
-              <li key={n.id}>
+              <li key={n.id} className="bell-row">
                 <button type="button" className={`bell-item${n.read_at ? '' : ' unread'}`} onClick={() => { void pick(n); }}>
                   <span className="emo" aria-hidden="true">{KIND_ICON[n.kind] ?? '🔔'}</span>
                   <span className="grow">
@@ -120,6 +248,8 @@ export function NotificationBell({ session }: { session: Session }) {
                     <small className="muted">{when(n.created_at)}</small>
                   </span>
                 </button>
+                <button type="button" className="ghost small bell-del" aria-label={`알림 삭제: ${n.title}`} title="알림 삭제"
+                  onClick={() => { void removeOne(n.id); }}>✕</button>
               </li>))}
           </ul>
           <div className="bell-foot">
@@ -188,6 +318,8 @@ export function NotifySettings({ session }: { session: Session }) {
 
   const p = st?.prefs;
   return (
+    <>
+    <NotifyInbox session={session} />
     <div className="card" id="알림">
       <div className="section-head"><h3>🔔 알림</h3>{st && <span className="muted small">기기 {st.devices.length}대</span>}</div>
       <p className="muted">쪽지와 신청 결과를 앱을 닫아 둬도 알려 드립니다. 알림은 이 기기의 브라우저에만 켜지고, 기기마다 따로 켜고 끕니다.</p>
@@ -228,6 +360,7 @@ export function NotifySettings({ session }: { session: Session }) {
         </>
       )}
     </div>
+    </>
   );
 }
 

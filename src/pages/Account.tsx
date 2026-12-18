@@ -48,8 +48,8 @@ export function AccountPage({ ctx }: { ctx: Ctx }) {
           <dt>로그인 방법</dt><dd className="methods">{methods.length ? methods.map((m) => <span key={m} className={`badge m-${m}`}>{METHOD_LABEL[m] ?? m}</span>) : '—'}</dd>
         </dl>
       </div>
-      <HubPassword create={googleOnly} />
       {ctx.session && <NotifySettings session={ctx.session} />}
+      <HubPassword create={googleOnly} />
     </section>
   );
 }
