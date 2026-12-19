@@ -3,7 +3,7 @@ import { Link, type Ctx } from '../App';
 
 /** /guide — 누구나 읽는 시작 가이드 (가입 전에도). 비밀값은 넣지 않는다 */
 const STEPS: { id: string; t: string; tone: string }[] = [
-  { id: 'signup', t: '회원가입', tone: 'cyan' }, { id: 'staff', t: '개발자 승급 요청', tone: 'yellow' }, { id: 'github', t: 'GitHub 계정 준비', tone: 'green' },
+  { id: 'signup', t: '회원가입', tone: 'cyan' }, { id: 'staff', t: '개발자 승급 (학교 메일 자동)', tone: 'yellow' }, { id: 'github', t: 'GitHub 계정 준비', tone: 'green' },
   { id: 'request', t: '앱 신청', tone: 'coral' }, { id: 'provision', t: '승인 후 생기는 것', tone: 'purple' }, { id: 'devinfo', t: '개발 정보 확인 · DB 비밀번호', tone: 'cyan' },
   { id: 'develop', t: '개발 시작', tone: 'yellow' }, { id: 'manage', t: '앱 정보 · 담당자 · 삭제', tone: 'green' }, { id: 'rules', t: '지켜야 할 것 · 자주 묻는 질문', tone: 'coral' },
 ];
@@ -28,7 +28,7 @@ export function GuidePage({ ctx }: { ctx: Ctx }) {
         <div className="g-hero-copy">
           <span className="eyebrow">시작 가이드</span>
           <h1>BMR APPS 로 개발 시작하기</h1>
-          <p>BMR APPS 는 <b>별무리 개발자들이 함께 만들고 나누는 공간</b>입니다. 앱을 신청해 승인되면 저장소·주소·데이터베이스·파일 저장소·서버 함수가 자동으로 준비되고, 선생님은 화면과 데이터만 만들면 됩니다.</p>
+          <p>BMR APPS 는 <b>별무리 개발자들이 함께 만들고 나누는 공간</b>입니다. 앱을 신청하면(학생 개인정보가 없는 앱은 <b>신청 즉시 자동 승인</b>) 저장소·주소·데이터베이스·파일 저장소·서버 함수가 자동으로 준비되고, 선생님은 만들고 싶은 기능만 말하면 됩니다.</p>
           <div className="hero-cta">
             {!ctx.session ? <Link to="/hub/login" className="btn alt">가입하고 시작하기</Link>
               : role === 'staff' || role === 'admin' ? <Link to="/hub/requests" className="btn alt">앱 신청하러 가기</Link>
@@ -109,7 +109,7 @@ export function GuidePage({ ctx }: { ctx: Ctx }) {
       </Step>
 
       <Step n={7}>
-        <p><b>🤖 내 PC 없이 웹 AI로 만들려면</b> → <Link to="/guide/ai"><b>웹 AI 개발 가이드</b></Link>. 앱 정보 창의 <b>🤖 AI로 개발 시작하기</b>에서 프롬프트를 복사해 Codex·Claude 에 붙여 넣으면 됩니다. DB 는 <code>supabase/migrations/</code> 파일만 올리면 자동 반영됩니다.</p>
+        <p><b>🤖 내 PC 없이 AI로 만들려면</b> → 쓰는 <b>AI 에이전트</b>(ChatGPT Codex · Claude Code 등)에 <b>내 GitHub 계정</b>을 연결하고 <b>저장소 주소</b>(<code>github.com/bmr-apps/&lt;주소 이름&gt;</code>)를 알려 준 뒤 원하는 기능을 말하세요. 코드·DB(<code>supabase/migrations/</code> SQL 자동 반영)·배포까지 진행합니다. 순서는 <Link to="/guide/ai"><b>웹 AI 개발 가이드</b></Link> — 앱 정보 창의 <b>🤖 AI로 개발 시작하기</b>에서 프롬프트를 복사해 붙여 넣으면 규칙이 그대로 들어갑니다.</p>
         <h3>내려받고 실행하기</h3>
         <C>{`git clone https://github.com/bmr-apps/library.git
 cd library
@@ -300,9 +300,9 @@ Deno.serve(async (req) => {
 
       <Step n={8}>
         <ul>
-          <li><b>앱 이름·설명</b>은 관리자가 허브에서 고치며, 앱 화면에는 새로고침만으로 반영됩니다. <b>주소 이름은 바꿀 수 없습니다.</b></li>
+          <li><b>앱 이름·설명</b>과 카드는 담당 개발자가 앱 정보 창의 <b>🎨 앱 정보·카드 꾸미기</b>(개발자 셀프서비스)에서 직접 바꿉니다. 앱 화면에는 새로고침만으로 반영됩니다. <b>주소 이름은 바꿀 수 없습니다.</b></li>
           <li><b>파비콘</b>은 허브 카드 꾸미기에서 정한 아이콘이 자동으로 쓰입니다. 직접 바꾸고 싶으면 페이지의 <code>{`link rel="icon"`}</code> 태그를 바꾸면 됩니다.</li>
-          <li><b>담당자</b>를 더하거나 빼는 것도 관리자에게 요청하세요. GitHub 아이디를 넣으면 저장소 쓰기 권한 초대가 자동으로 갑니다.</li>
+          <li><b>담당 개발자</b>도 앱 정보 창의 <b>개발자 셀프서비스</b>에서 직접 넣고 뺍니다. GitHub 아이디가 있으면(없으면 허브 앱 신청 기록에서 찾아) 저장소 쓰기 권한 초대·회수를 자동으로 하고, <b>마지막 1명은 뺄 수 없습니다.</b></li>
           <li><b>그만 쓰기</b>: 먼저 상태를 '종료'로 바꿔 숨길 수 있습니다(되살리기 가능). 완전히 지우면 관리자가 <b>먼저 전부 백업</b>한 뒤 저장소·주소·DB·파일·함수를 지웁니다.</li>
         </ul>
       </Step>
@@ -332,7 +332,7 @@ local.clear();                         // 내 앱 것만 지움`}</C>
           <li>무료 한도를 모든 앱이 나눠 씁니다 (DB 500MB · 파일 1GB). 큰 파일·대량 데이터는 미리 상의해 주세요.</li>
         </ul>
         <div className="g-faq">
-          <details><summary>'내 서비스'에 내 앱이 안 보여요</summary><p>앱 담당자로 등록된 메일과 지금 로그인한 메일이 같아야 합니다. 다르면 관리자에게 담당자 메일 확인을 요청하세요. 개발자 승급 전이라면 승급부터!</p></details>
+          <details><summary>'내 서비스'에 내 앱이 안 보여요</summary><p>앱 담당자로 등록된 메일과 지금 로그인한 메일이 같아야 합니다. 다르면 관리자에게 담당자 메일 확인을 요청하세요. 학교 메일이라면 이메일 인증(또는 구글 로그인)만 마치면 자동으로 개발자가 됩니다.</p></details>
           <details><summary>push 했는데 화면이 그대로예요</summary><p>저장소의 Actions 탭에서 배포가 끝났는지 확인하고, 브라우저에서 새로고침하세요. <code>vite.config.js</code> 의 <code>base</code> 는 바꾸지 마세요.</p></details>
           <details><summary>DB 비밀번호를 잃어버렸어요</summary><p>대시보드 → 내 서비스 → 내 앱을 눌러 <b>앱 정보 → DB 접속 정보</b>에서 '새 비밀번호 발급'을 누르세요. 이전 비밀번호는 바로 끊깁니다.</p></details>
           <details><summary>화면에 데이터가 안 나와요</summary><p>대부분 RLS 정책이 없어서입니다. 그 표에 select 정책이 있는지 확인하세요.</p></details>
@@ -347,23 +347,20 @@ local.clear();                         // 내 앱 것만 지움`}</C>
 
 /** /guide/quick — 빠른 시작: 꼭 필요한 단계만 */
 const QUICK: { t: string; tone: string; body: ReactNode }[] = [
-  { t: '가입', tone: 'cyan', body: <><Link to="/hub/login">로그인 화면</Link> → <b>처음이면 가입하기</b>. <b>@bmrschool.org 학교 메일</b>로 가입하고 인증(또는 구글 로그인)을 마치면 개발자로 자동 승급됩니다. 다른 메일은 관리자에게 요청하세요.</> },
-  { t: '개발자 승급 (학교 메일은 자동)', tone: 'yellow', body: <>학교 메일이면 인증 직후 <b>자동으로 개발자</b>가 됩니다. 다른 메일은 관리자에게 가입한 메일과 함께 "개발자로 올려 주세요"라고 요청하세요. 승급되면 <b>앱 신청</b> 메뉴가 열려요.</> },
-  { t: '앱 신청', tone: 'green', body: <>허브 → <b>앱 신청</b> → <b>새 앱 신청하기</b>. 앱 이름, <b>주소 이름</b>(영문 소문자·숫자·하이픈, <b>나중에 못 바꿈</b>), GitHub 아이디, 목적, 다루는 데이터, 학생 개인정보 여부를 적습니다.</> },
-  { t: '승인 후: 초대 수락 · 개발 정보 · DB 비밀번호', tone: 'coral', body: <>
+  { t: '가입 — 학교 메일이면 개발자로 자동 승급', tone: 'cyan', body: <><Link to="/hub/login">로그인 화면</Link> → <b>처음이면 가입하기</b>. <b>@bmrschool.org 학교 메일</b>로 가입하고 인증(또는 구글 로그인)을 마치면 <b>개발자(staff)로 자동 승급</b>돼요. 관리자에게 따로 요청하지 않아도 <b>앱 신청</b> 메뉴가 바로 열립니다. 다른 메일은 관리자에게 개발자 승급을 요청하세요.</> },
+  { t: 'GitHub 계정 준비', tone: 'yellow', body: <>코드는 GitHub <code>bmr-apps</code> 조직 저장소에 둡니다. <a href="https://github.com/signup" target="_blank" rel="noopener noreferrer">GitHub 계정</a>이 없으면 먼저 만드세요. 저장소는 <b>공개</b>예요 — 비밀번호·키는 절대 올리지 마세요.</> },
+  { t: '앱 신청 — 학생 개인정보 없으면 즉시 승인', tone: 'green', body: <>허브 → <b>앱 신청</b> → <b>새 앱 신청하기</b>. <b>앱 이름</b>·<b>주소 이름</b>(영문 소문자·숫자·하이픈, <b>나중에 못 바꿈</b>)·<b>GitHub 아이디</b>를 넣고, 목적·다루는 데이터를 적어 신청합니다. <b>학생 개인정보를 다루지 않으면</b> 신청 직후 <b>자동 승인</b>되어 저장소·주소·DB·서버 함수가 바로 만들어져요. 다루면 관리자가 확인한 뒤 승인합니다.</> },
+  { t: '저장소 초대 수락', tone: 'coral', body: <>
     <ul>
-      <li>GitHub 메일(또는 github.com 알림)의 <b>저장소 초대를 수락</b>해야 push 할 수 있어요.</li>
-      <li>허브 <b>대시보드 → 내 서비스</b> → 내 앱을 누르면 <b>🛠️ 개발 정보</b>(주소·키·스키마·예제 코드)가 보입니다.</li>
-      <li>같은 창의 <b>DB 접속 정보</b>에서 <b>처음 비밀번호 받기</b> — <b>딱 한 번</b> 보이니 바로 <code>.env.local</code> 에 저장하세요. (표를 직접 만들 때 필요, 잊으면 새로 발급)</li>
+      <li>앱이 만들어지면 <b>GitHub 저장소 초대</b>가 갑니다. 메일이나 github.com 알림에서 <b>초대 수락</b>을 눌러야 AI가 코드를 올릴 수 있어요.</li>
+      <li>주소는 <b>apps.bmrschool.net/&lt;주소 이름&gt;</b>, 저장소는 <b>github.com/bmr-apps/&lt;주소 이름&gt;</b> 입니다. 허브 <b>대시보드 → 내 서비스</b>에서 내 앱 카드를 열면 <b>🛠️ 개발 정보</b>와 <b>DB 접속 정보</b>도 볼 수 있어요 (DB 비밀번호는 직접 코딩할 때만 필요, 처음 받기는 <b>딱 한 번</b> 보임).</li>
     </ul></> },
-  { t: 'clone → 고치기 → push = 배포', tone: 'purple', body: <>
-    <C>{`git clone https://github.com/bmr-apps/<주소 이름>.git
-cd <주소 이름>
-npm install
-cp .env.example .env.local     # DATABASE_URL 의 비밀번호 칸만 채우기
-npm run dev                    # 내 컴퓨터에서 확인
-git add -A && git commit -m "첫 화면" && git push   # 1~2분 뒤 apps.bmrschool.net/<주소 이름>/ 에 반영`}</C>
-    <p className="muted">처음에는 '준비 중' 안내가 보이는 <code>index.html</code> 을 내 화면으로 바꾸면 됩니다.</p></> },
+  { t: 'AI로 개발 — 코드·DB·배포까지 자동', tone: 'purple', body: <>
+    <ul>
+      <li>쓰는 <b>AI 에이전트</b>(ChatGPT Codex · Claude Code 등)에 <b>내 GitHub 계정</b>을 연결하고, <b>저장소 주소</b>(<code>github.com/bmr-apps/&lt;주소 이름&gt;</code>)를 알려 주세요.</li>
+      <li>만들고 싶은 기능을 말하면 AI가 코드를 쓰고, DB는 <code>supabase/migrations/</code> SQL 파일로 자동 반영되고, <code>main</code>에 올리면 1~2분 뒤 <b>apps.bmrschool.net/&lt;주소 이름&gt;</b> 에 배포됩니다.</li>
+      <li>허브 앱 정보 창의 <b>🤖 AI로 개발 시작하기 → 프롬프트 복사</b>를 붙여 넣으면 지킬 규칙이 그대로 들어갑니다 · <Link to="/guide/ai">웹 AI 가이드</Link></li>
+    </ul></> },
 ];
 
 export function QuickStartPage({ ctx }: { ctx: Ctx }) {
@@ -390,21 +387,6 @@ export function QuickStartPage({ ctx }: { ctx: Ctx }) {
             <div className="g-body"><h2>{q.t}</h2>{typeof q.body === 'string' ? <p>{q.body}</p> : <div className="q-body">{q.body}</div>}</div>
           </li>))}
       </ol>
-      <section className="g-step q-code">
-        <div className="g-num g-yellow" aria-hidden="true">{'{ }'}</div>
-        <div className="g-body">
-          <h2>JSON 문서 하나 저장해 보기</h2>
-          <p>앱마다 <code>documents</code> 표가 준비되어 있어 표를 만들지 않고 바로 저장할 수 있어요. 쓰기는 BMR APPS 계정으로 <b>로그인한 사람</b>만, 읽기는 누구나 (기본 정책).</p>
-          <C>{`import { supabase } from './supabase.js';   // 시작 코드에 들어 있음
-
-await supabase.from('documents')
-  .insert({ collection: 'notice', data: { title: '첫 공지', body: '안녕하세요' } });
-
-const { data } = await supabase.from('documents')
-  .select('id, data, created_at').eq('collection', 'notice');`}</C>
-          <p className="muted">로그인이 필요하면 <b>구글 로그인</b>이 이미 켜져 있어요: <code>{"supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: 내 앱 주소 } })"}</code> · <Link to="/guide#google-login">자세히</Link></p>
-        </div>
-      </section>
       <div className="q-foot">
         <p><b>지킬 것 두 가지</b> · 비밀번호·키는 저장소·채팅·캡처에 올리지 않기 (저장소는 공개) · 학생 개인정보는 관리자와 상의한 방법으로만.</p>
         <Link to="/guide" className="btn">전체 시작 가이드 읽기 →</Link>

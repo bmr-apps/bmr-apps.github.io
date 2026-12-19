@@ -119,7 +119,7 @@ export function AiGuidePage({ ctx }: { ctx: Ctx }) {
       </header>
 
       <Step n={1}>
-        <p>순서는 평소와 같습니다. 허브에 가입하고 <b>개발자</b>로 승인받은 뒤, <b>앱 신청</b>에서 앱 이름·주소 이름·GitHub 아이디·목적을 적습니다. 관리자가 승인하면 몇 분 안에 저장소·주소·DB·파일 저장소·서버 함수가 <b>자동으로</b> 만들어집니다.</p>
+        <p>순서는 평소와 같습니다. <b>@bmrschool.org 학교 메일</b>로 허브에 가입해 인증(또는 구글 로그인)을 마치면 <b>개발자</b>로 자동 승급되고, <b>앱 신청</b>에서 앱 이름·주소 이름·GitHub 아이디·목적을 적습니다. <b>학생 개인정보가 없으면</b> 신청 직후 자동 승인되어 몇 분 안에 저장소·주소·DB·파일 저장소·서버 함수가 <b>자동으로</b> 만들어집니다. (학생 개인정보가 있으면 관리자가 검토한 뒤 승인합니다)</p>
         <ul>
           <li>저장소 초대 메일(GitHub)이 오면 <b>수락</b>해야 웹 AI 가 저장소에 올릴 수 있습니다.</li>
           <li>새로 만든 앱은 <b>DB 접속 정보(DATABASE_URL)</b> 가 저장소의 Actions 비밀값으로 자동 등록됩니다. 그래서 로컬 명령 없이도 SQL 파일이 DB 에 반영됩니다.</li>
@@ -135,7 +135,7 @@ export function AiGuidePage({ ctx }: { ctx: Ctx }) {
           <div><b>둘 다</b><span>저장소의 <code>CLAUDE.md</code>·<code>AGENTS.md</code> 를 먼저 읽으라고 하면 규칙을 지킵니다.</span></div>
           <div><b>처음 한 번</b><span>“README.md 와 CLAUDE.md, AGENTS.md 를 읽고 이 저장소 구조를 요약해 줘” 부터 시키면 좋습니다.</span></div>
         </div>
-        <p className="muted">웹 AI 가 GitHub 에 push 할 수 있어야 배포됩니다. 저장소 쓰기 권한이 없다면 관리자에게 담당자 등록을 요청하세요.</p>
+        <p className="muted">웹 AI 가 GitHub 에 push 할 수 있어야 배포됩니다. 저장소 쓰기 권한이 없다면 앱 정보 창의 <b>개발자 셀프서비스</b>에서 담당 개발자로 추가하세요(관리자에게 부탁해도 됩니다).</p>
       </Step>
 
       <Step n={3}>
